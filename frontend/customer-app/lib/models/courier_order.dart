@@ -28,6 +28,29 @@ class CourierOrderItem {
   }
 }
 
+class CourierPickupStop {
+  const CourierPickupStop({
+    required this.name,
+    required this.address,
+    required this.latitude,
+    required this.longitude,
+  });
+
+  final String name;
+  final String address;
+  final double? latitude;
+  final double? longitude;
+
+  factory CourierPickupStop.fromJson(Map<String, dynamic> json) {
+    return CourierPickupStop(
+      name: (json['name'] ?? 'Seller pickup').toString(),
+      address: (json['address'] ?? '').toString(),
+      latitude: json['latitude'] == null ? null : double.tryParse('${json['latitude']}'),
+      longitude: json['longitude'] == null ? null : double.tryParse('${json['longitude']}'),
+    );
+  }
+}
+
 class CourierOrder {
   const CourierOrder({
     required this.publicId,
@@ -45,6 +68,7 @@ class CourierOrder {
     this.createdAt,
     this.readyForPickupAt,
     this.steps = const [],
+    this.pickupStops = const [],
   });
 
   final String publicId;
@@ -62,6 +86,7 @@ class CourierOrder {
   final String? createdAt;
   final String? readyForPickupAt;
   final List<TrackingStep> steps;
+  final List<CourierPickupStop> pickupStops;
 
   factory CourierOrder.fromJson(Map<String, dynamic> json) {
     final rawItems = json['items'];
@@ -111,6 +136,17 @@ class CourierOrder {
                   .map(
                     (step) =>
                         TrackingStep.fromJson(Map<String, dynamic>.from(step)),
+                  )
+                  .toList(growable: false)
+              : const [],
+      pickupStops:
+          json['pickup_stops'] is List
+              ? (json['pickup_stops'] as List)
+                  .whereType<Map>()
+                  .map(
+                    (stop) => CourierPickupStop.fromJson(
+                      Map<String, dynamic>.from(stop),
+                    ),
                   )
                   .toList(growable: false)
               : const [],

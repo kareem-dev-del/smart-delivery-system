@@ -22,6 +22,7 @@ import secrets
 from lockers.models import (
     Drawer,
     LockerDevice,
+    LockerDeviceRequest,
     LockerEventLog,
     LockerStation,
 )
@@ -108,10 +109,10 @@ def create_order(*, customer, items, locker_station_id=None):
     validated_items = validate_order_items(items)
     product_ids = [item["product_id"] for item in validated_items]
 
-    products = Product.objects.select_for_update().filter(
+    products = Product.objects.select_for_update(of=("self",)).filter(
         id__in=product_ids,
         is_active=True,
-    )
+    ).select_related("pickup_location")
 
     products_by_id = {product.id: product for product in products}
 
@@ -156,6 +157,18 @@ def create_order(*, customer, items, locker_station_id=None):
             product_size=product.size,
             unit_price=product.price,
             quantity=item["quantity"],
+            pickup_location_name=(
+                product.pickup_location.name if product.pickup_location_id else ""
+            ),
+            pickup_location_address=(
+                product.pickup_location.address if product.pickup_location_id else ""
+            ),
+            pickup_location_latitude=(
+                product.pickup_location.latitude if product.pickup_location_id else None
+            ),
+            pickup_location_longitude=(
+                product.pickup_location.longitude if product.pickup_location_id else None
+            ),
         )
 
         product.stock -= item["quantity"]
@@ -521,6 +534,17 @@ def confirm_order_deposit(*, order_public_id, device_user):
             {"drawer": "Drawer must be reserved before package deposit."}
         )
 
+    scan_was_accepted = LockerDeviceRequest.objects.filter(
+        locker_device=locker_device,
+        order=order,
+        operation=LockerDeviceRequest.Operation.DEPOSIT_SCAN,
+        processed_at__gte=timezone.now() - timedelta(minutes=10),
+    ).exists()
+    if not scan_was_accepted:
+        raise ValidationError(
+            {"token": "Scan the courier deposit QR before confirming drawer closure."}
+        )
+
     now = timezone.now()
 
     drawer.status = Drawer.Status.OCCUPIED
@@ -571,7 +595,7 @@ def confirm_order_deposit(*, order_public_id, device_user):
 
 @transaction.atomic
 def update_courier_delivery_progress(*, order_public_id, courier, action):
-    """Record courier-confirmed delivery milestones without locker hardware."""
+    """Record the courier pickup milestone; locker deposit uses a device QR flow."""
     try:
         order = (
             Order.objects.select_for_update(of=("self",))
@@ -584,13 +608,12 @@ def update_courier_delivery_progress(*, order_public_id, courier, action):
     if order.assigned_courier_id != courier.id:
         raise ValidationError({"order": "This order is not assigned to you."})
 
+    if action != "picked_up":
+        raise ValidationError(
+            {"action": "Complete locker delivery through the deposit QR workflow."}
+        )
+
     if action == "picked_up" and order.courier_picked_up_at:
-        return order
-    if (
-        action == "delivered_to_locker"
-        and order.status == Order.Status.READY_FOR_PICKUP
-        and order.ready_for_pickup_at
-    ):
         return order
     if order.status != Order.Status.ASSIGNED:
         raise ValidationError({"order": "This order is no longer in delivery."})
@@ -598,67 +621,15 @@ def update_courier_delivery_progress(*, order_public_id, courier, action):
         raise ValidationError({"order": "The order has no assigned station and drawer."})
 
     now = timezone.now()
-    if action == "picked_up":
-        order.courier_picked_up_at = now
-        order.save(update_fields=("courier_picked_up_at", "updated_at"))
-        create_notification(
-            user=order.customer,
-            order=order,
-            notification_type=Notification.Type.ORDER_COURIER_PICKED_UP,
-            title="Courier picked up your order",
-            message="Your order has been picked up and is on its way to the station.",
-            data={"order_public_id": str(order.public_id)},
-        )
-        create_audit_log(
-            actor=courier,
-            action=AuditLog.Action.ORDER_COURIER_PROGRESS_UPDATED,
-            target_type=AuditLog.TargetType.ORDER,
-            target_id=order.public_id,
-            metadata={"action": action, "source": "courier_app"},
-        )
-        return order
-
-    if action != "delivered_to_locker":
-        raise ValidationError({"action": "Unsupported courier progress action."})
-    if not order.courier_picked_up_at:
-        raise ValidationError({"action": "Confirm pickup before delivery to the station."})
-
-    drawer = Drawer.objects.select_for_update().get(id=order.assigned_drawer_id)
-    if drawer.status != Drawer.Status.RESERVED:
-        raise ValidationError({"drawer": "The assigned drawer is no longer reserved."})
-
-    drawer.status = Drawer.Status.OCCUPIED
-    drawer.save(update_fields=("status", "updated_at"))
-    order.status = Order.Status.READY_FOR_PICKUP
-    order.ready_for_pickup_at = now
-    order.delivery_deadline = now + PICKUP_WINDOW
-    order.save(
-        update_fields=(
-            "status",
-            "ready_for_pickup_at",
-            "delivery_deadline",
-            "updated_at",
-        )
-    )
-    LockerEventLog.objects.create(
-        locker_station=order.locker_station,
-        drawer=drawer,
-        order=order,
-        actor=courier,
-        event_type=LockerEventLog.EventType.PACKAGE_DEPOSITED,
-        metadata={"source": "courier_app_manual_confirmation"},
-    )
+    order.courier_picked_up_at = now
+    order.save(update_fields=("courier_picked_up_at", "updated_at"))
     create_notification(
         user=order.customer,
         order=order,
-        notification_type=Notification.Type.ORDER_READY_FOR_PICKUP,
-        title="Order ready for pickup",
-        message=f"Your order is ready for pickup from {order.locker_station.name}.",
-        data={
-            "order_public_id": str(order.public_id),
-            "locker_code": order.locker_station.code,
-            "delivery_deadline": order.delivery_deadline.isoformat(),
-        },
+        notification_type=Notification.Type.ORDER_COURIER_PICKED_UP,
+        title="Courier picked up your order",
+        message="Your order has been picked up and is on its way to the station.",
+        data={"order_public_id": str(order.public_id)},
     )
     create_audit_log(
         actor=courier,
@@ -672,6 +643,108 @@ def update_courier_delivery_progress(*, order_public_id, courier, action):
 
 def hash_qr_token(raw_token):
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+@transaction.atomic
+def issue_courier_deposit_qr_token(*, order_public_id, courier):
+    if not courier or not courier.pk:
+        raise ValidationError({"courier": "A valid courier is required."})
+    try:
+        order = (
+            Order.objects.select_for_update(of=("self",))
+            .select_related("locker_station", "assigned_drawer")
+            .get(public_id=order_public_id)
+        )
+    except Order.DoesNotExist as error:
+        raise ValidationError({"order": "Order not found."}) from error
+
+    if order.assigned_courier_id != courier.pk:
+        raise ValidationError({"order": "This order is not assigned to you."})
+    if order.status != Order.Status.ASSIGNED:
+        raise ValidationError({"order": "This order is no longer in delivery."})
+    if not order.courier_picked_up_at:
+        raise ValidationError({"order": "Confirm package pickup first."})
+    if not order.locker_station_id or not order.assigned_drawer_id:
+        raise ValidationError({"order": "Order has no assigned locker and drawer."})
+    if order.locker_station.status != LockerStation.Status.ONLINE:
+        raise ValidationError({"locker_station": "Locker station must be online."})
+    if not LockerDevice.objects.filter(
+        locker_station_id=order.locker_station_id,
+        is_active=True,
+    ).exists():
+        raise ValidationError({"device": "No active locker device is registered at this station."})
+    if order.assigned_drawer.status != Drawer.Status.RESERVED:
+        raise ValidationError({"drawer": "The assigned drawer is not reserved."})
+
+    now = timezone.now()
+    QRToken.objects.filter(
+        order=order,
+        purpose=QRToken.Purpose.COURIER_DEPOSIT,
+        used_at__isnull=True,
+        revoked_at__isnull=True,
+    ).update(revoked_at=now)
+    raw_token = secrets.token_urlsafe(32)
+    qr_token = QRToken.objects.create(
+        order=order,
+        purpose=QRToken.Purpose.COURIER_DEPOSIT,
+        token_hash=hash_qr_token(raw_token),
+        expires_at=now + timedelta(minutes=5),
+    )
+    return qr_token, raw_token
+
+
+@transaction.atomic
+def authorize_courier_deposit_by_qr(*, raw_token, device_user):
+    if not isinstance(raw_token, str) or not raw_token.strip():
+        raise ValidationError({"token": "A valid QR token is required."})
+    try:
+        locker_device = (
+            LockerDevice.objects.select_for_update()
+            .select_related("locker_station")
+            .get(user=device_user, is_active=True)
+        )
+    except LockerDevice.DoesNotExist as error:
+        raise ValidationError({"device": "Active locker device not found."}) from error
+
+    try:
+        qr_token = QRToken.objects.select_for_update().get(
+            token_hash=hash_qr_token(raw_token.strip())
+        )
+    except QRToken.DoesNotExist as error:
+        raise ValidationError({"token": "Invalid or expired courier deposit QR."}) from error
+    now = timezone.now()
+    if (
+        qr_token.purpose != QRToken.Purpose.COURIER_DEPOSIT
+        or qr_token.used_at
+        or qr_token.revoked_at
+        or qr_token.expires_at <= now
+    ):
+        raise ValidationError({"token": "Invalid or expired courier deposit QR."})
+
+    order = (
+        Order.objects.select_for_update(of=("self",))
+        .select_related("locker_station", "assigned_drawer")
+        .get(id=qr_token.order_id)
+    )
+    if order.status != Order.Status.ASSIGNED or not order.courier_picked_up_at:
+        raise ValidationError({"order": "Order is not ready for courier deposit."})
+    if (
+        not order.locker_station_id
+        or order.locker_station_id != locker_device.locker_station_id
+        or not order.assigned_drawer_id
+    ):
+        raise ValidationError({"device": "This device cannot open the assigned order drawer."})
+    if locker_device.locker_station.status != LockerStation.Status.ONLINE:
+        raise ValidationError({"locker_station": "Locker station must be online."})
+    drawer = Drawer.objects.select_for_update().get(id=order.assigned_drawer_id)
+    if drawer.locker_station_id != locker_device.locker_station_id:
+        raise ValidationError({"drawer": "The assigned drawer is not at this station."})
+    if drawer.status != Drawer.Status.RESERVED:
+        raise ValidationError({"drawer": "The assigned drawer is not available for deposit."})
+
+    qr_token.used_at = now
+    qr_token.save(update_fields=("used_at",))
+    return order, drawer
 
 
 @transaction.atomic
@@ -1282,12 +1355,191 @@ def _distance_km(lat1, lon1, lat2, lon2):
     return 2 * earth_radius_km * asin(sqrt(haversine))
 
 
+def _order_has_pickup_locations(order):
+    items = list(order.items.all())
+    if not items:
+        return False
+    for item in items:
+        if item.pickup_location_latitude is not None and item.pickup_location_longitude is not None:
+            continue
+        location = getattr(item.product, "pickup_location", None)
+        if location is None or location.latitude is None or location.longitude is None:
+            return False
+    return True
+
+
+def get_order_pickup_stops(order):
+    """Return deduplicated saved pickup points in a stable display order."""
+    stops_by_key = {}
+    items = list(order.items.all())
+    if not items:
+        return None
+
+    missing_location_count = 0
+    for item in items:
+        latitude = item.pickup_location_latitude
+        longitude = item.pickup_location_longitude
+        name = item.pickup_location_name
+        address = item.pickup_location_address
+        if latitude is None or longitude is None:
+            location = getattr(item.product, "pickup_location", None)
+            if location is not None:
+                latitude = location.latitude
+                longitude = location.longitude
+                name = location.name
+                address = location.address
+        if latitude is None or longitude is None:
+            missing_location_count += 1
+            continue
+        stop = {
+            "name": name,
+            "address": address,
+            "latitude": latitude,
+            "longitude": longitude,
+        }
+        key = (
+            stop["name"],
+            stop["address"],
+            str(latitude),
+            str(longitude),
+        )
+        stops_by_key[key] = stop
+
+    if missing_location_count:
+        # The first release can route straight to the locker when seller
+        # locations have not been configured at all. Partial configuration
+        # remains an error so a seller pickup is never silently skipped.
+        if missing_location_count == len(items):
+            return []
+        return None
+    if not stops_by_key:
+        return None
+    return [stops_by_key[key] for key in sorted(stops_by_key)]
+
+
+def build_pickup_route(order, start_latitude, start_longitude):
+    """Order a courier's store pickups before the final locker stop."""
+    stops = get_order_pickup_stops(order)
+    if stops is None or not order.locker_station_id:
+        return None
+
+    count = len(stops)
+    start = (start_latitude, start_longitude)
+    locker = (order.locker_station.latitude, order.locker_station.longitude)
+
+    if count == 0:
+        return {
+            "distance_km": _distance_km(
+                start[0], start[1], locker[0], locker[1]
+            ),
+            "pickup_stops": [],
+            "locker": {
+                "name": order.locker_station.name,
+                "address": order.locker_station.address,
+                "latitude": order.locker_station.latitude,
+                "longitude": order.locker_station.longitude,
+            },
+            "distance_method": "straight_line",
+        }
+
+    if count <= 8:
+        # Held-Karp dynamic programming finds the shortest open path through
+        # all seller stops, starting at the courier and ending at the locker.
+        dp = {}
+        for index, stop in enumerate(stops):
+            mask = 1 << index
+            distance = _distance_km(
+                start[0], start[1], stop["latitude"], stop["longitude"]
+            )
+            dp[(mask, index)] = (distance, (index,))
+
+        for mask in range(1, 1 << count):
+            for last in range(count):
+                state = dp.get((mask, last))
+                if state is None:
+                    continue
+                distance, path = state
+                for next_index in range(count):
+                    bit = 1 << next_index
+                    if mask & bit:
+                        continue
+                    next_stop = stops[next_index]
+                    leg = _distance_km(
+                        stops[last]["latitude"],
+                        stops[last]["longitude"],
+                        next_stop["latitude"],
+                        next_stop["longitude"],
+                    )
+                    key = (mask | bit, next_index)
+                    candidate = (distance + leg, path + (next_index,))
+                    if key not in dp or candidate < dp[key]:
+                        dp[key] = candidate
+
+        full_mask = (1 << count) - 1
+        best = min(
+            (
+                distance
+                + _distance_km(
+                    stops[last]["latitude"],
+                    stops[last]["longitude"],
+                    locker[0],
+                    locker[1],
+                ),
+                path,
+            )
+            for (mask, last), (distance, path) in dp.items()
+            if mask == full_mask
+        )
+        total_distance, path = best
+    else:
+        # Avoid exponential work for unusually large baskets. Visit the
+        # nearest next shop at each leg, then continue to the locker.
+        remaining = set(range(count))
+        path = []
+        current = start
+        total_distance = 0.0
+        while remaining:
+            next_index = min(
+                remaining,
+                key=lambda index: _distance_km(
+                    current[0],
+                    current[1],
+                    stops[index]["latitude"],
+                    stops[index]["longitude"],
+                ),
+            )
+            stop = stops[next_index]
+            total_distance += _distance_km(
+                current[0], current[1], stop["latitude"], stop["longitude"]
+            )
+            current = (stop["latitude"], stop["longitude"])
+            path.append(next_index)
+            remaining.remove(next_index)
+        total_distance += _distance_km(
+            current[0], current[1], locker[0], locker[1]
+        )
+
+    return {
+        "distance_km": total_distance,
+        "pickup_stops": [stops[index] for index in path],
+        "locker": {
+            "name": order.locker_station.name,
+            "address": order.locker_station.address,
+            "latitude": order.locker_station.latitude,
+            "longitude": order.locker_station.longitude,
+        },
+        "distance_method": "straight_line",
+    }
+
+
 @transaction.atomic
 def assign_nearest_courier_to_order(*, order_public_id, actor=None, now=None):
     now = now or timezone.now()
     try:
-        order = Order.objects.select_related("locker_station").get(
-            public_id=order_public_id
+        order = (
+            Order.objects.select_related("locker_station")
+            .prefetch_related("items__product__pickup_location")
+            .get(public_id=order_public_id)
         )
     except Order.DoesNotExist as error:
         raise ValidationError({"order": "Order not found."}) from error
@@ -1331,27 +1583,40 @@ def assign_nearest_courier_to_order(*, order_public_id, actor=None, now=None):
             }
         )
 
-    station = order.locker_station
-    distances = [
+    routes = [
         (
             courier,
-            _distance_km(
+            build_pickup_route(
+                order,
                 courier.profile.courier_latitude,
                 courier.profile.courier_longitude,
-                station.latitude,
-                station.longitude,
             ),
         )
         for courier in couriers
     ]
-    courier, distance_km = min(distances, key=lambda pair: pair[1])
+    routes = [(courier, route) for courier, route in routes if route is not None]
+    if not routes:
+        raise ValidationError(
+            {
+                "detail": (
+                    "Assign an active pickup location to every product in this order "
+                    "before using automatic courier assignment."
+                )
+            }
+        )
+    courier, route = min(routes, key=lambda pair: pair[1]["distance_km"])
 
     assigned_order = assign_courier_to_order(
         order_public_id=order_public_id,
         courier_id=courier.id,
         actor=actor,
     )
-    return assigned_order, distance_km, courier.profile.courier_location_updated_at
+    return (
+        assigned_order,
+        route["distance_km"],
+        courier.profile.courier_location_updated_at,
+        route["pickup_stops"],
+    )
 
 
 def _add_flow_edge(graph, start, end, capacity, cost):
@@ -1362,7 +1627,7 @@ def _add_flow_edge(graph, start, end, capacity, cost):
 
 
 def _minimum_cost_maximum_courier_matching(orders, couriers):
-    """Maximize assigned orders, then minimize total straight-line distance."""
+    """Maximize assignments, then minimize courier-to-store-to-locker routes."""
     order_count = len(orders)
     courier_count = len(couriers)
     source = 0
@@ -1377,18 +1642,18 @@ def _minimum_cost_maximum_courier_matching(orders, couriers):
         _add_flow_edge(graph, courier_start + courier_index, sink, 1, 0)
 
     assignment_edges = {}
-    distances = {}
+    routes = {}
     for order_index, order in enumerate(orders):
-        station = order.locker_station
         for courier_index, courier in enumerate(couriers):
-            distance_km = _distance_km(
+            route = build_pickup_route(
+                order,
                 courier.profile.courier_latitude,
                 courier.profile.courier_longitude,
-                station.latitude,
-                station.longitude,
             )
+            if route is None:
+                continue
             # Integer meters keep the residual-network costs deterministic.
-            cost_meters = round(distance_km * 1000)
+            cost_meters = round(route["distance_km"] * 1000)
             node = order_start + order_index
             edge_index = len(graph[node])
             _add_flow_edge(
@@ -1399,7 +1664,7 @@ def _minimum_cost_maximum_courier_matching(orders, couriers):
                 cost_meters,
             )
             assignment_edges[(order_index, courier_index)] = (node, edge_index)
-            distances[(order_index, courier_index)] = distance_km
+            routes[(order_index, courier_index)] = route
 
     # Successive shortest augmenting paths with node potentials. Continuing
     # until no path remains first maximizes assignment count; shortest paths
@@ -1445,9 +1710,7 @@ def _minimum_cost_maximum_courier_matching(orders, couriers):
     for pair, (node, edge_index) in assignment_edges.items():
         if graph[node][edge_index][2] == 0:
             order_index, courier_index = pair
-            matching.append(
-                (order_index, courier_index, distances[pair])
-            )
+            matching.append((order_index, courier_index, routes[pair]))
     return matching
 
 
@@ -1461,6 +1724,7 @@ def build_courier_assignment_plan(*, now=None):
     candidate_orders = list(
         order_queryset
         .select_related("customer", "locker_station")
+        .prefetch_related("items__product__pickup_location")
         .order_by("created_at", "public_id")
         [:100]
     )
@@ -1498,7 +1762,7 @@ def build_courier_assignment_plan(*, now=None):
     matching = _minimum_cost_maximum_courier_matching(orders, couriers)
     matched_order_indexes = {order_index for order_index, _, _ in matching}
     matched_orders = []
-    for order_index, courier_index, distance_km in matching:
+    for order_index, courier_index, route in matching:
         order = orders[order_index]
         courier = couriers[courier_index]
         matched_orders.append(
@@ -1508,7 +1772,8 @@ def build_courier_assignment_plan(*, now=None):
                 "locker_code": order.locker_station.code,
                 "courier_id": courier.id,
                 "courier_username": courier.username,
-                "distance_km": round(distance_km, 2),
+                "distance_km": round(route["distance_km"], 2),
+                "pickup_stops": route["pickup_stops"],
                 "location_updated_at": (
                     courier.profile.courier_location_updated_at
                 ),
@@ -1525,6 +1790,14 @@ def build_courier_assignment_plan(*, now=None):
     unmatched.extend(
         {
             "order_public_id": order.public_id,
+            "reason": "pickup_location_missing",
+        }
+        for order in orders
+        if not _order_has_pickup_locations(order)
+    )
+    unmatched.extend(
+        {
+            "order_public_id": order.public_id,
             "reason": (
                 "no_eligible_courier"
                 if not couriers
@@ -1533,6 +1806,7 @@ def build_courier_assignment_plan(*, now=None):
         }
         for index, order in enumerate(orders)
         if index not in matched_order_indexes
+        and _order_has_pickup_locations(order)
     )
 
     return {
@@ -1541,7 +1815,7 @@ def build_courier_assignment_plan(*, now=None):
         "couriers_available": len(couriers),
         "assignment_count": len(matched_orders),
         "total_distance_km": round(
-            sum(item[2] for item in matching), 2
+            sum(item[2]["distance_km"] for item in matching), 2
         ),
         "distance_method": "straight_line",
         "assignments": matched_orders,
@@ -1558,6 +1832,7 @@ def apply_courier_assignment_plan(*, assignments, actor=None, now=None):
             order = (
                 Order.objects.select_for_update(of=("self",))
                 .select_related("locker_station")
+                .prefetch_related("items__product__pickup_location")
                 .get(public_id=item["order_public_id"])
             )
         except Order.DoesNotExist as error:
@@ -1608,12 +1883,18 @@ def apply_courier_assignment_plan(*, assignments, actor=None, now=None):
                 }
             )
 
-        distance_km = _distance_km(
-            profile.courier_latitude,
-            profile.courier_longitude,
-            order.locker_station.latitude,
-            order.locker_station.longitude,
+        route = build_pickup_route(
+            order, profile.courier_latitude, profile.courier_longitude
         )
+        if route is None:
+            raise ValidationError(
+                {
+                    "assignments": (
+                        "A product pickup location is missing. Update the products "
+                        "and refresh the plan."
+                    )
+                }
+            )
         assigned_order = assign_courier_to_order(
             order_public_id=order.public_id,
             courier_id=courier.id,
@@ -1625,9 +1906,10 @@ def apply_courier_assignment_plan(*, assignments, actor=None, now=None):
                 "courier_id": courier.id,
                 "courier_username": courier.username,
                 "courier_assigned_at": assigned_order.courier_assigned_at,
-                "distance_km": round(distance_km, 2),
+                "distance_km": round(route["distance_km"], 2),
                 "distance_method": "straight_line",
                 "location_updated_at": profile.courier_location_updated_at,
+                "pickup_stops": route["pickup_stops"],
             }
         )
     return applied

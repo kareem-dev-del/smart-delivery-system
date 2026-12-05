@@ -6,7 +6,7 @@ from lockers.models import LockerStation
 
 from .models import Order, OrderItem
 
-from .services import create_order
+from .services import build_pickup_route, create_order, get_order_pickup_stops
 
 
 class OrderItemCreateSerializer(serializers.Serializer):
@@ -99,6 +99,13 @@ class CourierAssignmentPlanApplySerializer(serializers.Serializer):
         return assignments
 
 
+class CourierPickupStopSerializer(serializers.Serializer):
+    name = serializers.CharField()
+    address = serializers.CharField()
+    latitude = serializers.DecimalField(max_digits=9, decimal_places=6)
+    longitude = serializers.DecimalField(max_digits=9, decimal_places=6)
+
+
 class CourierAssignmentPlanAssignmentSerializer(serializers.Serializer):
     order_public_id = serializers.UUIDField()
     customer_username = serializers.CharField()
@@ -107,12 +114,14 @@ class CourierAssignmentPlanAssignmentSerializer(serializers.Serializer):
     courier_username = serializers.CharField()
     distance_km = serializers.FloatField()
     location_updated_at = serializers.DateTimeField()
+    pickup_stops = CourierPickupStopSerializer(many=True)
 
 
 class CourierAssignmentPlanUnassignedSerializer(serializers.Serializer):
     order_public_id = serializers.UUIDField()
     reason = serializers.ChoiceField(choices=(
-        "locker_not_assigned", "no_eligible_courier", "no_unique_courier_remaining"
+        "locker_not_assigned", "pickup_location_missing", "no_eligible_courier",
+        "no_unique_courier_remaining"
     ))
 
 
@@ -135,6 +144,7 @@ class CourierAssignmentPlanAppliedItemSerializer(serializers.Serializer):
     distance_km = serializers.FloatField()
     distance_method = serializers.ChoiceField(choices=("straight_line",))
     location_updated_at = serializers.DateTimeField()
+    pickup_stops = CourierPickupStopSerializer(many=True)
 
 
 class CourierAssignmentPlanApplyResponseSerializer(serializers.Serializer):
@@ -330,6 +340,7 @@ class OrderTrackingSerializer(serializers.ModelSerializer):
 
 
 class OrderAdminReadSerializer(OrderReadSerializer):
+    pickup_stops = serializers.SerializerMethodField()
     customer = serializers.IntegerField(
         source="customer_id",
         read_only=True,
@@ -377,9 +388,25 @@ class OrderAdminReadSerializer(OrderReadSerializer):
             "assigned_drawer_number",
             "pickup_opened_at",
             "return_opened_at",
+            "pickup_stops",
 
         )
         read_only_fields = fields
+
+    @extend_schema_field(CourierPickupStopSerializer(many=True))
+    def get_pickup_stops(self, order) -> list[dict[str, object]]:
+        courier = order.assigned_courier
+        profile = getattr(courier, "profile", None) if courier else None
+        if (
+            profile is None
+            or profile.courier_latitude is None
+            or profile.courier_longitude is None
+        ):
+            return get_order_pickup_stops(order) or []
+        route = build_pickup_route(
+            order, profile.courier_latitude, profile.courier_longitude
+        )
+        return route["pickup_stops"] if route else []
 
 class CourierOrderItemSerializer(serializers.ModelSerializer):
     class Meta:
@@ -388,12 +415,15 @@ class CourierOrderItemSerializer(serializers.ModelSerializer):
             "product_name",
             "product_size",
             "quantity",
+            "pickup_location_name",
+            "pickup_location_address",
         )
 
 
 class CourierAssignmentOrderSerializer(serializers.ModelSerializer):
     items = CourierOrderItemSerializer(many=True, read_only=True)
     steps = serializers.SerializerMethodField()
+    pickup_stops = serializers.SerializerMethodField()
 
     locker_name = serializers.CharField(
         source="locker_station.name",
@@ -448,11 +478,27 @@ class CourierAssignmentOrderSerializer(serializers.ModelSerializer):
             "created_at",
             "items",
             "steps",
+            "pickup_stops",
         )
 
     @extend_schema_field(OrderTrackingStepSerializer(many=True))
     def get_steps(self, order) -> list[dict[str, object]]:
         return build_order_timeline(order)
+
+    @extend_schema_field(CourierPickupStopSerializer(many=True))
+    def get_pickup_stops(self, order) -> list[dict[str, object]]:
+        request = self.context.get("request")
+        profile = getattr(getattr(request, "user", None), "profile", None)
+        if (
+            profile is None
+            or profile.courier_latitude is None
+            or profile.courier_longitude is None
+        ):
+            return get_order_pickup_stops(order) or []
+        route = build_pickup_route(
+            order, profile.courier_latitude, profile.courier_longitude
+        )
+        return route["pickup_stops"] if route else []
 
 
 class OrderDrawerAssignmentSerializer(serializers.Serializer):
@@ -467,6 +513,15 @@ class PickupQRResponseSerializer(serializers.Serializer):
     locker_name = serializers.CharField(read_only=True)
     locker_code = serializers.CharField(read_only=True)
     locker_address = serializers.CharField(read_only=True)
+
+
+class CourierDepositQRResponseSerializer(serializers.Serializer):
+    token = serializers.CharField(read_only=True)
+    expires_at = serializers.DateTimeField(read_only=True)
+    order_public_id = serializers.UUIDField(read_only=True)
+    locker_name = serializers.CharField(read_only=True)
+    locker_code = serializers.CharField(read_only=True)
+    drawer_number = serializers.IntegerField(read_only=True)
 
 class CourierReturnQRResponseSerializer(serializers.Serializer):
     token = serializers.CharField(read_only=True)
@@ -483,7 +538,7 @@ class OrderCourierAssignmentSerializer(serializers.Serializer):
 
 
 class CourierProgressUpdateSerializer(serializers.Serializer):
-    action = serializers.ChoiceField(choices=("picked_up", "delivered_to_locker"))
+    action = serializers.ChoiceField(choices=("picked_up",))
 
 
 class OrderCourierAssignmentResponseSerializer(serializers.Serializer):
@@ -494,6 +549,7 @@ class OrderCourierAssignmentResponseSerializer(serializers.Serializer):
     distance_km = serializers.FloatField(read_only=True, required=False)
     distance_method = serializers.CharField(read_only=True, required=False)
     location_updated_at = serializers.DateTimeField(read_only=True, required=False)
+    pickup_stops = CourierPickupStopSerializer(many=True, read_only=True, required=False)
 
 
 class AdminOrderListFilterSerializer(serializers.Serializer):

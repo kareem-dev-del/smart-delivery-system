@@ -302,7 +302,7 @@ export function OrdersPage() {
               <div><p className="eyebrow">{t("Operations research")}</p><h2 id="courier-plan-title">{t("Courier assignment plan")}</h2></div>
               <button type="button" onClick={() => setAssignmentPlan(null)} disabled={planApplying} aria-label={t("Close")}>×</button>
             </header>
-            <p className="courier-plan-explainer">{t("The plan assigns as many eligible orders as possible, then minimizes total straight-line distance. Review it before confirming.")}</p>
+            <p className="courier-plan-explainer">{t("The plan assigns as many eligible orders as possible, then minimizes estimated distance from each courier through all seller pickup locations to the locker. Review the stops before confirming.")}</p>
             <div className="courier-plan-metrics">
               <div><span>{t("Orders considered")}</span><strong>{assignmentPlan.orders_considered}</strong></div>
               <div><span>{t("Available couriers")}</span><strong>{assignmentPlan.couriers_available}</strong></div>
@@ -313,7 +313,7 @@ export function OrdersPage() {
             <div className="courier-plan-list">
               {assignmentPlan.assignments.map((item) => (
                 <article key={item.order_public_id}>
-                  <div><strong>#{item.order_public_id.slice(0, 8)} · {item.customer_username}</strong><span>{t("Locker")}: {item.locker_code}</span></div>
+                  <div><strong>#{item.order_public_id.slice(0, 8)} · {item.customer_username}</strong><span>{t("Locker")}: {item.locker_code}</span><span>{t("Pickup stops")}: {item.pickup_stops.map((stop) => stop.name).join(" → ")}</span></div>
                   <div><strong>{item.courier_username}</strong><span>{item.distance_km} km · {t("Location updated")}: {formatDate(item.location_updated_at)}</span></div>
                 </article>
               ))}
@@ -326,7 +326,7 @@ export function OrdersPage() {
               {assignmentPlan.assignment_count === 0 && <p>{t("No eligible order and courier pairs were found.")}</p>}
             </div>
             <footer>
-              <span>{t("Straight-line distance is an estimate, not road travel distance or an ETA.")}</span>
+              <span>{t("Distance is an approximate straight-line route through the listed seller stops and locker, not road distance, traffic, or an ETA.")}</span>
               <button type="button" className="orders-refresh-button" onClick={() => setAssignmentPlan(null)} disabled={planApplying}>{t("Cancel")}</button>
               <button type="button" className="orders-plan-button" onClick={() => void confirmCourierPlan()} disabled={planApplying || assignmentPlan.assignment_count === 0}>
                 {planApplying && <LoaderCircle size={15} className="spin" />}{planApplying ? t("Applying...") : t("Confirm assignments")}

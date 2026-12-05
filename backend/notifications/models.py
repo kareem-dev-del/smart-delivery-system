@@ -35,6 +35,12 @@ class Notification(models.Model):
         FAILED = "failed", "Failed"
         SKIPPED = "skipped", "Skipped"
 
+    class SmsDeliveryStatus(models.TextChoices):
+        PENDING = "pending", "Pending"
+        SENT = "sent", "Accepted by provider"
+        FAILED = "failed", "Failed"
+        SKIPPED = "skipped", "Skipped"
+
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -63,6 +69,14 @@ class Notification(models.Model):
     delivery_attempts = models.PositiveSmallIntegerField(default=0)
     delivered_at = models.DateTimeField(null=True, blank=True)
     delivery_error = models.TextField(blank=True)
+    sms_delivery_status = models.CharField(
+        max_length=20,
+        choices=SmsDeliveryStatus.choices,
+        default=SmsDeliveryStatus.SKIPPED,
+    )
+    sms_delivery_attempts = models.PositiveSmallIntegerField(default=0)
+    sms_sent_at = models.DateTimeField(null=True, blank=True)
+    sms_delivery_error = models.TextField(blank=True)
     read_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

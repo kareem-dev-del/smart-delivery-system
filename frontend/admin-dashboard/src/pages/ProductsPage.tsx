@@ -20,12 +20,14 @@ import {
   createProduct,
   getAdminCategories,
   getAdminProducts,
+  getPickupLocations,
   setProductActive,
   updateProduct,
   type AdminProduct,
   type AdminCategory,
   type ProductInput,
   type ProductSize,
+  type PickupLocation,
 } from "../api/products";
 import { useAuth } from "../auth/AuthProvider";
 import { formatDate, formatLabel } from "../lib/format";
@@ -38,6 +40,7 @@ type CategoryFilter = number | "uncategorized" | null;
 const EMPTY_FORM: ProductInput = {
   name: "",
   category_id: null,
+  pickup_location_id: null,
   image: null,
   clear_image: false,
   description: "",
@@ -63,6 +66,7 @@ export function ProductsPage() {
   const { tokens } = useAuth();
   const [products, setProducts] = useState<AdminProduct[]>([]);
   const [categories, setCategories] = useState<AdminCategory[]>([]);
+  const [pickupLocations, setPickupLocations] = useState<PickupLocation[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [updatingProductId, setUpdatingProductId] = useState<number | null>(null);
@@ -97,12 +101,14 @@ export function ProductsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [nextProducts, nextCategories] = await Promise.all([
+      const [nextProducts, nextCategories, nextPickupLocations] = await Promise.all([
         getAdminProducts(tokens.access),
         getAdminCategories(tokens.access),
+        getPickupLocations(tokens.access),
       ]);
       setProducts(nextProducts);
       setCategories(nextCategories);
+      setPickupLocations(nextPickupLocations);
     } catch (caughtError) {
       setError(
         caughtError instanceof Error
@@ -166,6 +172,7 @@ export function ProductsPage() {
     setForm({
       name: product.name,
       category_id: product.category,
+      pickup_location_id: product.pickup_location?.id ?? null,
       image: null,
       clear_image: false,
       description: product.description,
@@ -269,6 +276,9 @@ export function ProductsPage() {
           </p>
         </div>
         <div className="products-page-actions">
+          <Link className="icon-text-button" to="/pickup-locations">
+            {t("Pickup locations")} <ArrowUpRight size={14} />
+          </Link>
           <button className="icon-text-button" type="button" onClick={() => void loadProducts()} disabled={loading}>
             <RefreshCw size={16} /> {t("Refresh")}
           </button>
@@ -444,6 +454,22 @@ export function ProductsPage() {
               />
             </label>
             <label className="product-form-field">
+              <span>{t("Seller pickup location")}</span>
+              <StyledSelect
+                ariaLabel={t("Seller pickup location")}
+                value={form.pickup_location_id === null ? "" : String(form.pickup_location_id)}
+                onChange={(value) => setForm({ ...form, pickup_location_id: value ? Number(value) : null })}
+                options={[
+                  { value: "", label: t("Choose a pickup location") },
+                  ...pickupLocations.filter((location) => location.is_active || location.id === form.pickup_location_id).map((location) => ({
+                    value: String(location.id),
+                    label: `${location.name}${location.is_active ? "" : ` (${t("Inactive")})`}`,
+                  })),
+                ]}
+              />
+              <small>{t("This is where the courier collects this product before going to the locker.")}</small>
+            </label>
+            <label className="product-form-field">
               <span>{t("Parcel size")}</span>
               <StyledSelect ariaLabel={t("Parcel size")} value={form.size} onChange={(value) => setForm({ ...form, size: value as ProductSize })} options={[
                 { value: "small", label: t("Small") }, { value: "medium", label: t("Medium") }, { value: "large", label: t("Large") },
@@ -489,12 +515,13 @@ export function ProductsPage() {
         ) : (
           <div className="table-shell">
             <table className="data-table products-table">
-              <thead><tr><th>{t("Product")}</th><th>{t("Category")}</th><th>{t("Price")}</th><th>{t("Stock")}</th><th>{t("Parcel size")}</th><th>{t("Availability")}</th><th>{t("Updated")}</th><th>{t("Action")}</th></tr></thead>
+              <thead><tr><th>{t("Product")}</th><th>{t("Category")}</th><th>{t("Seller pickup location")}</th><th>{t("Price")}</th><th>{t("Stock")}</th><th>{t("Parcel size")}</th><th>{t("Availability")}</th><th>{t("Updated")}</th><th>{t("Action")}</th></tr></thead>
               <tbody>
                 {visibleProducts.map((product) => (
                   <tr key={product.id}>
                     <td><div className="product-name-cell"><span className="product-row-icon">{product.image ? <img src={product.image} alt="" /> : <Package size={17} />}</span><span><strong>{product.name}</strong><small>{product.description || t("No description")}</small></span></div></td>
                     <td>{product.category_name || <span className="category-unassigned">{t("Uncategorized")}</span>}</td>
+                    <td>{product.pickup_location?.name || <span className="product-state product-state-inactive">{t("Location missing")}</span>}</td>
                     <td className="product-price-cell">{formatMoney(product.price)}</td>
                     <td><span className={product.stock <= 5 ? "product-stock-low" : "product-stock"}>{product.stock} {t("units")}</span></td>
                     <td>{t(formatLabel(product.size))}</td>

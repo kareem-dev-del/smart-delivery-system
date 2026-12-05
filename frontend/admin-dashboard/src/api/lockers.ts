@@ -40,6 +40,52 @@ export interface LockerDeviceCredentials {
   initial_password: string;
 }
 
+export interface SimulatedDepositCommand {
+  command: "open_drawer";
+  drawer_number: number;
+  order_public_id: string;
+  locker_code: string;
+}
+
+export interface SimulatedDepositResult {
+  order_public_id: string;
+  status: string;
+  locker_code: string;
+  drawer_number: number;
+}
+
+export function simulateCourierQrScan(accessToken: string, token: string) {
+  return apiPost<SimulatedDepositCommand>(
+    "/api/lockers/admin/simulator/deposit-scan/",
+    accessToken,
+    { token },
+  );
+}
+
+export function simulateCustomerPickupQrScan(accessToken: string, token: string) {
+  return apiPost<SimulatedDepositCommand>(
+    "/api/lockers/admin/simulator/pickup-scan/",
+    accessToken,
+    { token },
+  );
+}
+
+export function simulateDrawerClose(accessToken: string, orderId: string) {
+  return apiPost<SimulatedDepositResult>(
+    `/api/lockers/admin/simulator/orders/${orderId}/confirm-deposit/`,
+    accessToken,
+    {},
+  );
+}
+
+export function simulateCollectionClose(accessToken: string, orderId: string) {
+  return apiPost<SimulatedDepositResult>(
+    `/api/lockers/admin/simulator/orders/${orderId}/confirm-collection/`,
+    accessToken,
+    {},
+  );
+}
+
 export interface LockerDevice {
   id: number;
   locker_station_id: number;

@@ -248,6 +248,7 @@ Main fields:
   "name": "Demo Phone Case",
   "category": 1,
   "category_name": "Accessories",
+  "pickup_location": { "id": 2, "name": "Downtown seller" },
   "image": "http://127.0.0.1:8000/media/products/phone-case.png",
   "description": "...",
   "price": "250.00",
@@ -265,6 +266,8 @@ Notes:
 - Admin/support screens can use product state to manage availability.
 - Products without a category return `category: null` and `category_name: null` until assigned.
 - Product writes accept `multipart/form-data` with an optional `image` file (JPEG, PNG, or WebP, up to 5 MB). The API returns the absolute image URL or `null`.
+- Product responses expose only a pickup location's `id` and `name`; seller addresses and coordinates remain available only to admins and assigned couriers.
+- Admin product writes accept `pickup_location_id` to associate the product with its seller.
 
 ### 7.1.1 Product Categories
 
@@ -287,6 +290,21 @@ Category fields are `id`, `name`, `description`, and `is_active`. Deactivate a
 category instead of deleting it so existing product relationships remain intact.
 Admins assign a category to a product with `category_id` when creating or
 updating it; send `null` to remove the assignment.
+
+### 7.1.2 Seller pickup locations
+
+```http
+GET    /api/products/admin/pickup-locations/
+POST   /api/products/admin/pickup-locations/
+PATCH  /api/products/admin/pickup-locations/{id}/
+Authorization: Bearer <admin_access_token>
+```
+
+Admins manage seller/store locations using `name`, `address`, `latitude`,
+`longitude`, and `is_active`. Coordinates allow up to six decimal places and
+must be within valid latitude/longitude ranges. Associate products by sending
+`pickup_location_id`. Deactivating a location stops its selection for new
+products while existing product and order associations remain.
 
 ### 7.2 Product Detail
 
@@ -557,12 +575,21 @@ Response item fields:
       "product_size": "small",
       "quantity": 1
     }
+  ],
+  "pickup_stops": [
+    {
+      "name": "Downtown seller",
+      "address": "12 Example St, Cairo",
+      "latitude": "30.050000",
+      "longitude": "31.240000"
+    }
   ]
 }
 ```
 
 Courier assignment items also include the shared `steps` timeline. Couriers can
-record the two delivery confirmations from the app without a locker device:
+see the ordered seller pickup stops before the final locker and confirm seller
+pickup from the app:
 
 ```http
 POST /api/orders/{public_id}/courier-progress/
@@ -570,12 +597,13 @@ Authorization: Bearer <courier_access_token>
 Content-Type: application/json
 ```
 
-Use `{"action":"picked_up"}` to record collection from dispatch, followed by
-`{"action":"delivered_to_locker"}` after placing the package in the assigned
-station. The second action marks the drawer occupied, the order ready for
-customer pickup, starts the pickup deadline, and notifies the customer. Only
-the courier assigned to that order can make these updates. These are manual app
-confirmations and do not communicate with or unlock locker hardware.
+Use `{"action":"picked_up"}` after collecting packages from the listed seller
+pickup locations. This records the milestone and notifies the customer. The
+courier then requests a one-time locker deposit QR from
+`POST /api/orders/{public_id}/deposit-qr/`. The old
+`{"action":"delivered_to_locker"}` progress action is no longer accepted; the
+order becomes ready only after a locker device scans the QR and confirms the
+drawer has closed.
 
 ### 8.2 Return Orders
 
@@ -807,9 +835,13 @@ Authorization: Bearer <admin_access_token>
 ```
 
 The courier must be active, on shift, free of another active order, and have
-shared a location within the last five minutes. Matching uses straight-line
-distance to the station, not road routing or traffic. If no fresh courier
-location is available, the API returns an actionable error and manual
+shared a location within the last five minutes. Matching estimates straight-line
+distance from the courier through all distinct seller pickup locations in the
+order and onward to the locker. The response includes the proposed ordered
+`pickup_stops`. This is not road routing, traffic, or ETA. Automatic assignment
+requires pickup coordinates for every order item; configure the product
+locations and retry if the API reports a missing pickup location. If no fresh
+courier location is available, the API returns an actionable error and manual
 assignment remains available. Assignment creates in-app and configured email
 notifications for both the courier and customer.
 
@@ -825,17 +857,21 @@ GET /api/orders/admin/courier-assignment-plan/
 Authorization: Bearer <admin_access_token>
 ```
 
-The response contains candidate counts, proposed order/courier pairs,
-straight-line distance estimates, and orders that could not be assigned. The
+The response contains candidate counts, proposed order/courier pairs, ordered
+seller `pickup_stops`, straight-line route distance estimates, and orders that
+could not be assigned. The
 planner considers at most the oldest 100 eligible orders per preview and
 reports any additional candidates in `orders_deferred`; run another plan after
 applying the first batch to handle more. The
 objective is: assign as many eligible orders as possible, then minimize the
-sum of straight-line distances. This is a global match across the current
+sum of estimated courier-to-seller-stops-to-locker distances. For up to 8
+distinct seller locations the stop order is optimized exactly; larger baskets
+use a nearest-next-stop heuristic. This is a global match across the current
 batch, rather than independently choosing the nearest courier for each order.
-Distances use the courier's latest coordinates and locker coordinates. They
-do not account for roads, traffic, route order, carrying capacity, or arrival
-time.
+Distances use the courier's latest coordinates and saved seller and locker
+coordinates. They do not account for roads, traffic, vehicle constraints,
+carrying capacity, or arrival time. Orders missing pickup coordinates appear
+with `reason: "pickup_location_missing"`.
 
 Previewing does not change orders. After reviewing the proposal, an admin can
 confirm it with:
@@ -1049,7 +1085,7 @@ Create products with `POST /api/products/` and edit them with
 `PATCH /api/products/{id}/`. Requests may use `multipart/form-data` when
 uploading an `image` (JPEG, PNG, or WebP; up to 5 MB). Omit the image field to
 keep the current image, or send `clear_image=true` to remove it. Admins can
-update the name, category, description, price, stock, parcel size
+update the name, category, seller `pickup_location_id`, description, price, stock, parcel size
 (`small`, `medium`, `large`), availability, and image. The public product list
 continues to return active products only.
 
@@ -1072,7 +1108,29 @@ Authorization: Bearer <locker_device_access_token>
 Idempotency-Key: <uuid>
 ```
 
-### 10.3 Customer Pickup Scan
+This endpoint requires a successful recent courier deposit QR scan by the same
+station device. It represents the device's explicit drawer-close confirmation.
+
+### 10.3 Courier Deposit QR Scan
+
+```http
+POST /api/lockers/deposit-scan/
+Authorization: Bearer <locker_device_access_token>
+Idempotency-Key: <uuid>
+Content-Type: application/json
+```
+
+Request body:
+
+```json
+{
+  "token": "raw-courier-deposit-token"
+}
+```
+
+The response contains the `open_drawer` command and assigned drawer number.
+
+### 10.4 Customer Pickup Scan
 
 ```http
 POST /api/lockers/pickup-scan/
@@ -1124,6 +1182,19 @@ Idempotency-Key: <uuid>
 
 ## 11. Recommended Frontend Build Order
 
+### Courier parcel deposit through a locker
+
+1. The assigned courier confirms seller pickup with `POST /api/orders/{public_id}/courier-progress/` and `{ "action": "picked_up" }`.
+2. The courier app requests a short-lived deposit token with `POST /api/orders/{public_id}/deposit-qr/`. Only the assigned courier can request it after confirming pickup.
+3. The locker device scans the displayed QR with `POST /api/lockers/deposit-scan/`, using a device access token and an `Idempotency-Key`. A valid token is single-use and only opens that order's reserved drawer at its assigned station.
+4. Once the courier closes the drawer, the device confirms the close with `POST /api/orders/{public_id}/deposit/`. The backend then marks the drawer occupied, changes the order to `ready_for_pickup`, and notifies the customer.
+
+For local demos without hardware, the admin dashboard's **Locker simulator** uses `POST /api/lockers/admin/simulator/deposit-scan/` with the QR token, followed by `POST /api/lockers/admin/simulator/orders/{public_id}/confirm-deposit/`. It exercises the same token checks and order transition; drawer motion is visual only.
+
+The courier deposit QR expires after five minutes. Issuing a replacement revokes any previous unused deposit QR. Customer pickup continues to use its separate pickup QR flow.
+
+## 12. Recommended Frontend Build Order
+
 1. Web Admin Dashboard
    - Login
    - Dashboard summary
@@ -1158,7 +1229,7 @@ Idempotency-Key: <uuid>
    - Return scan
    - Confirm return
 
-## 12. Notes For The Frontend Team
+## 13. Notes For The Frontend Team
 
 - Use order `public_id` in URLs, not numeric order IDs.
 - Treat QR tokens as sensitive. Do not log them.

@@ -3,7 +3,9 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
+from orders.models import Order
 from .models import Notification
 from .services import create_notification
 from .tasks import deliver_notification_email_task
@@ -19,6 +21,13 @@ class NotificationDeliveryTests(TestCase):
             email="customer@example.com",
             password="test-password",
         )
+        now = timezone.now()
+        self.order = Order.objects.create(
+            customer=self.user,
+            status=Order.Status.READY_FOR_PICKUP,
+            ready_for_pickup_at=now,
+            delivery_deadline=now,
+        )
 
     @patch("notifications.services.deliver_notification_email_task")
     def test_create_notification_enqueues_email_delivery_after_commit(
@@ -31,6 +40,7 @@ class NotificationDeliveryTests(TestCase):
                 notification_type=Notification.Type.ORDER_READY_FOR_PICKUP,
                 title="Order ready",
                 message="Your order is ready for pickup.",
+                order=self.order,
             )
 
         self.assertEqual(notification.user, self.user)
@@ -45,6 +55,7 @@ class NotificationDeliveryTests(TestCase):
             notification_type=Notification.Type.ORDER_READY_FOR_PICKUP,
             title="Order ready",
             message="Your order is ready for pickup.",
+            order=self.order,
         )
 
         result = deliver_notification_email_task(notification.id)
@@ -76,6 +87,7 @@ class NotificationDeliveryTests(TestCase):
             notification_type=Notification.Type.ORDER_READY_FOR_PICKUP,
             title="Order ready",
             message="Your order is ready for pickup.",
+            order=self.order,
         )
 
         result = deliver_notification_email_task(notification.id)
@@ -99,6 +111,7 @@ class NotificationDeliveryTests(TestCase):
         self.assertFalse(result)
 
 
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     @patch("notifications.tasks.send_mail")
     def test_email_delivery_task_marks_notification_as_failed(
         self,
@@ -111,6 +124,7 @@ class NotificationDeliveryTests(TestCase):
             notification_type=Notification.Type.ORDER_READY_FOR_PICKUP,
             title="Order ready",
             message="Your order is ready for pickup.",
+            order=self.order,
         )
 
         result = deliver_notification_email_task(notification.id)

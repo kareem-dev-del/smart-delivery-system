@@ -1,5 +1,35 @@
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
+
+
+class PickupLocation(models.Model):
+    name = models.CharField(max_length=255)
+    address = models.TextField()
+    latitude = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        validators=[MinValueValidator(-90), MaxValueValidator(90)],
+    )
+    longitude = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        validators=[MinValueValidator(-180), MaxValueValidator(180)],
+    )
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name", "id"]
+        indexes = [
+            models.Index(
+                fields=["is_active", "name"],
+                name="prod_pickup_active_name_idx",
+            )
+        ]
+
+    def __str__(self):
+        return self.name
 
 
 class Category(models.Model):
@@ -30,6 +60,13 @@ class Product(models.Model):
         null=True,
         blank=True,
         on_delete=models.SET_NULL,
+    )
+    pickup_location = models.ForeignKey(
+        PickupLocation,
+        related_name="products",
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
     )
     image = models.ImageField(
         upload_to="products/",

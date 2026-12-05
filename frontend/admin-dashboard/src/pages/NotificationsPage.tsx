@@ -218,6 +218,7 @@ export function NotificationsPage() {
                       <th>{t("Order")}</th>
                       <th>{t("Read")}</th>
                       <th>{t("Delivery")}</th>
+                      <th>{t("SMS delivery")}</th>
                       <th>{t("Attempts")}</th>
                       <th>{t("Created")}</th>
                       <th>{t("Delivered")}</th>
@@ -252,6 +253,18 @@ export function NotificationsPage() {
                           >
                             {t(formatLabel(notification.delivery_status))}
                           </span>
+                        </td>
+                        <td title={notification.sms_delivery_error || undefined}>
+                          <span
+                            className={`status-badge status-${notification.sms_delivery_status}`}
+                          >
+                            {t(formatLabel(notification.sms_delivery_status))}
+                          </span>
+                          {notification.sms_delivery_error && (
+                            <span className="table-secondary-text">
+                              {notification.sms_delivery_error}
+                            </span>
+                          )}
                         </td>
                         <td>{notification.delivery_attempts}</td>
                         <td>{formatDate(notification.created_at)}</td>

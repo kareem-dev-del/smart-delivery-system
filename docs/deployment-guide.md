@@ -73,9 +73,28 @@ The repository includes a Render Blueprint at `render.yaml` for the static dashb
 
 On Railway, configure the API service's root directory as `/backend`, Dockerfile as `Dockerfile`, and health check path as `/ready/`. The default Dockerfile command runs migrations before Gunicorn. Create the worker and Beat as separate services from that same root and Dockerfile, replacing their Docker start commands with the commands in the service table. Add a public domain to the API service, then set `ALLOWED_HOSTS` to its hostname (without `https://`).
 
+For an existing Railway project, push the updated branch connected to the API, dashboard, and worker services. Confirm each service is configured to deploy that branch and review the deployment logs after the push. Database migrations run at API startup through the Dockerfile entrypoint.
+
 ## Email and product images
 
 The in-app notification records are stored in PostgreSQL. Actual outgoing email requires valid SMTP values (`EMAIL_BACKEND`, `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, and `DEFAULT_FROM_EMAIL`) in the web and worker services. Without those values, Django uses its console email backend and the worker does not deliver messages to inboxes.
+
+For the current Brevo setup, add these values as Railway variables on **both** the API (`web`) and Celery Worker services. Put the SMTP key in Railway's secret variable field; do not commit it or paste it into source files:
+
+```env
+EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
+EMAIL_HOST=smtp-relay.brevo.com
+EMAIL_PORT=587
+EMAIL_HOST_USER=<Brevo SMTP login>
+EMAIL_HOST_PASSWORD=<Brevo SMTP key>
+EMAIL_USE_TLS=True
+DEFAULT_FROM_EMAIL=SmartDrop <verified-sender@example.com>
+SMARTDROP_PUBLIC_BASE_URL=https://<backend-public-hostname>
+```
+
+Replace the sender with the address verified in Brevo and the host with the API's actual Railway HTTPS domain. `SMARTDROP_PUBLIC_BASE_URL` enables the signed public tracking button in the pickup-ready email. The customer pickup QR remains inside the authenticated app. After adding variables, redeploy both services and confirm the API is healthy and the worker is running before testing with a new order.
+
+Customer email is sent once when the order reaches `ready_for_pickup`; other order milestones remain in-app notifications. When no product pickup locations are configured yet, automatic courier assignment estimates a direct route to the assigned locker. If only some products have pickup locations, complete the missing locations before automatic assignment so the courier does not skip a seller stop.
 
 Product image uploads are accepted, but production media storage is not configured yet. `MEDIA_ROOT` currently points to the container filesystem, and Django only serves uploaded media when `DEBUG=True`. Do not enable `DEBUG` on the public service to make images appear. Before demonstrating uploaded images, add an object-storage backend (or another deliberate media-serving setup) and test upload/retrieval there. Until then, the API/dashboard can be demoed without relying on uploaded product pictures.
 

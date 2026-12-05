@@ -7,12 +7,14 @@ import 'package:geolocator/geolocator.dart';
 import 'package:shopease_mobile/core/routes/routes.dart';
 import 'package:shopease_mobile/core/theme/app_theme.dart';
 import 'package:shopease_mobile/core/utils/date_formatter.dart';
+import 'package:shopease_mobile/core/network/api_error.dart';
 import 'package:shopease_mobile/cubits/auth/auth_cubit.dart';
 import 'package:shopease_mobile/models/courier_order.dart';
 import 'package:shopease_mobile/models/app_user.dart';
 import 'package:shopease_mobile/models/order_tracking.dart';
 import 'package:shopease_mobile/services/courier_service.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 class CourierHomeScreen extends StatefulWidget {
   const CourierHomeScreen({super.key, required this.service});
@@ -37,6 +39,8 @@ class _CourierHomeScreenState extends State<CourierHomeScreen> {
   bool _locationUploadInProgress = false;
   int _unreadNotificationCount = 0;
   DateTime? _lastLocationAttempt;
+  String? _locationError;
+  bool _locationPermissionPermanentlyDenied = false;
 
   @override
   void initState() {
@@ -127,12 +131,23 @@ class _CourierHomeScreenState extends State<CourierHomeScreen> {
       final nextShift = await widget.service.setShift(!_isOnShift);
       if (!mounted) return;
       setState(() => _isOnShift = nextShift);
+      if (!nextShift) {
+        setState(() {
+          _locationError = null;
+          _locationPermissionPermanentlyDenied = false;
+        });
+      }
       _showMessage(
         nextShift
             ? 'Your shift has started.'
             : 'Your shift has ended. Your saved location was cleared.',
       );
-      if (nextShift) await _sendCourierLocation(showPermissionMessage: true);
+      if (nextShift) {
+        // Starting the shift is complete once the server accepts it. GPS can
+        // be slow or unavailable in an emulator, so share location in the
+        // background without keeping the shift button in its loading state.
+        unawaited(_sendCourierLocation(showPermissionMessage: true));
+      }
     } catch (error) {
       if (!mounted) return;
       _showMessage(error.toString().replaceFirst('Exception: ', ''));
@@ -146,9 +161,16 @@ class _CourierHomeScreenState extends State<CourierHomeScreen> {
   }) async {
     if (_locationUploadInProgress || !_isOnShift) return;
     _locationUploadInProgress = true;
+    if (mounted) setState(() {});
     _lastLocationAttempt = DateTime.now();
     try {
       if (!await Geolocator.isLocationServiceEnabled()) {
+        if (mounted) {
+          setState(() {
+            _locationError = 'Location is turned off on this phone.';
+            _locationPermissionPermanentlyDenied = false;
+          });
+        }
         if (showPermissionMessage && mounted) {
           _showMessage(
             'Enable location services to help assign nearby orders.',
@@ -162,6 +184,16 @@ class _CourierHomeScreenState extends State<CourierHomeScreen> {
       }
       if (permission == LocationPermission.denied ||
           permission == LocationPermission.deniedForever) {
+        if (mounted) {
+          setState(() {
+            _locationError =
+                permission == LocationPermission.deniedForever
+                    ? 'Location permission is blocked. Open app settings and allow precise location.'
+                    : 'Allow location access while using the app to share your location.';
+            _locationPermissionPermanentlyDenied =
+                permission == LocationPermission.deniedForever;
+          });
+        }
         if (showPermissionMessage && mounted) {
           _showMessage(
             'Location permission is needed for nearest-courier assignment. You can still receive manually assigned orders.',
@@ -169,24 +201,71 @@ class _CourierHomeScreenState extends State<CourierHomeScreen> {
         }
         return;
       }
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 12),
-        ),
-      );
+      final lastKnown = await Geolocator.getLastKnownPosition();
+      final recentCutoff = DateTime.now().subtract(const Duration(minutes: 5));
+      final position =
+          lastKnown != null && lastKnown.timestamp.isAfter(recentCutoff)
+              ? lastKnown
+              : await Geolocator.getCurrentPosition(
+                locationSettings: const LocationSettings(
+                  accuracy: LocationAccuracy.low,
+                  timeLimit: Duration(seconds: 5),
+                ),
+              );
       await widget.service.updateLocation(
         latitude: position.latitude,
         longitude: position.longitude,
       );
-    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _locationError = null;
+          _locationPermissionPermanentlyDenied = false;
+        });
+      }
       if (showPermissionMessage && mounted) {
         _showMessage(
-          'Could not share your location. Manual assignment still works.',
+          'Location shared successfully. Auto-assignment can use it now.',
         );
+      }
+    } catch (error) {
+      final message = _locationErrorMessage(error);
+      if (mounted) {
+        setState(() {
+          _locationError = message;
+          _locationPermissionPermanentlyDenied = false;
+        });
+      }
+      if (showPermissionMessage && mounted) {
+        _showMessage(message);
       }
     } finally {
       _locationUploadInProgress = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  String _locationErrorMessage(Object error) {
+    if (error is TimeoutException) {
+      return 'GPS did not respond in time. Turn on Location and try again outdoors.';
+    }
+    if (error is PlatformException) {
+      return 'Android location error: ${error.message ?? error.code}';
+    }
+    if (error is ApiException) return error.message;
+    return error.toString().replaceFirst('Exception: ', '');
+  }
+
+  Future<void> _retryLocationSharing() async {
+    _lastLocationAttempt = null;
+    await _sendCourierLocation(showPermissionMessage: true);
+  }
+
+  Future<void> _openLocationSettings() async {
+    final opened = await Geolocator.openAppSettings();
+    if (!opened && mounted) {
+      _showMessage(
+        'Open Android Settings, then allow ShopEase to use precise location.',
+      );
     }
   }
 
@@ -216,6 +295,7 @@ class _CourierHomeScreenState extends State<CourierHomeScreen> {
             onCopyAddress: _copyLockerAddress,
             onOpenDirections: _openDirections,
             onAdvance: _advanceDelivery,
+            service: widget.service,
           ),
     );
   }
@@ -260,11 +340,25 @@ class _CourierHomeScreenState extends State<CourierHomeScreen> {
       _showMessage('No locker destination is available for this order.');
       return;
     }
-    final uri = Uri.https('www.google.com', '/maps/dir/', {
+    final waypoints = order.pickupStops
+        .map((stop) {
+          if (stop.latitude != null && stop.longitude != null) {
+            return '${stop.latitude},${stop.longitude}';
+          }
+          return [
+            stop.address,
+            stop.name,
+          ].where((part) => part.trim().isNotEmpty).join(', ');
+        })
+        .where((part) => part.isNotEmpty)
+        .join('|');
+    final directions = <String, String>{
       'api': '1',
       'destination': destination,
       'travelmode': 'driving',
-    });
+    };
+    if (waypoints.isNotEmpty) directions['waypoints'] = waypoints;
+    final uri = Uri.https('www.google.com', '/maps/dir/', {...directions});
     try {
       final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
       if (!opened && mounted) {
@@ -343,7 +437,13 @@ class _CourierHomeScreenState extends State<CourierHomeScreen> {
               isOnShift: _isOnShift,
               isUpdating: _isUpdatingShift,
               activeOrderCount: _assignments.length + _returns.length,
+              locationError: _locationError,
+              locationPermissionPermanentlyDenied:
+                  _locationPermissionPermanentlyDenied,
+              locationUploadInProgress: _locationUploadInProgress,
               onPressed: _changeShift,
+              onRetryLocation: _retryLocationSharing,
+              onOpenLocationSettings: _openLocationSettings,
             ),
             const SizedBox(height: 18),
             Row(
@@ -429,13 +529,23 @@ class _ShiftPanel extends StatelessWidget {
     required this.isOnShift,
     required this.isUpdating,
     required this.activeOrderCount,
+    required this.locationError,
+    required this.locationPermissionPermanentlyDenied,
+    required this.locationUploadInProgress,
     required this.onPressed,
+    required this.onRetryLocation,
+    required this.onOpenLocationSettings,
   });
 
   final bool isOnShift;
   final bool isUpdating;
   final int activeOrderCount;
+  final String? locationError;
+  final bool locationPermissionPermanentlyDenied;
+  final bool locationUploadInProgress;
   final VoidCallback onPressed;
+  final VoidCallback onRetryLocation;
+  final VoidCallback onOpenLocationSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -487,6 +597,68 @@ class _ShiftPanel extends StatelessWidget {
                 context,
               ).textTheme.bodySmall?.copyWith(color: colors.mutedForeground),
             ),
+            if (locationError != null) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: colors.muted,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Location sharing failed',
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: colors.destructive,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      locationError!,
+                      style: Theme.of(
+                        context,
+                      ).textTheme.bodySmall?.copyWith(color: colors.foreground),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed:
+                              locationUploadInProgress ? null : onRetryLocation,
+                          icon:
+                              locationUploadInProgress
+                                  ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                  : const Icon(Icons.refresh_rounded),
+                          label: Text(
+                            locationUploadInProgress
+                                ? 'Trying...'
+                                : 'Retry location',
+                          ),
+                        ),
+                        if (locationPermissionPermanentlyDenied)
+                          TextButton.icon(
+                            onPressed: onOpenLocationSettings,
+                            icon: const Icon(Icons.settings_outlined),
+                            label: const Text('App settings'),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ],
           const SizedBox(height: 14),
           SizedBox(
@@ -725,6 +897,7 @@ class _CourierOrderDetailsSheet extends StatefulWidget {
     required this.onCopyAddress,
     required this.onOpenDirections,
     required this.onAdvance,
+    required this.service,
   });
 
   final CourierOrder order;
@@ -732,6 +905,7 @@ class _CourierOrderDetailsSheet extends StatefulWidget {
   final ValueChanged<String> onCopyAddress;
   final ValueChanged<CourierOrder> onOpenDirections;
   final Future<bool> Function(String orderId, String action) onAdvance;
+  final CourierService service;
 
   @override
   State<_CourierOrderDetailsSheet> createState() =>
@@ -740,6 +914,102 @@ class _CourierOrderDetailsSheet extends StatefulWidget {
 
 class _CourierOrderDetailsSheetState extends State<_CourierOrderDetailsSheet> {
   bool _isUpdatingProgress = false;
+  String? _depositQrError;
+
+  Future<void> _showDepositQr() async {
+    setState(() {
+      _isUpdatingProgress = true;
+      _depositQrError = null;
+    });
+    try {
+      final result = await widget.service.issueDepositQr(widget.order.publicId);
+      if (!mounted) return;
+      setState(() => _isUpdatingProgress = false);
+      final token = (result['token'] ?? '').toString();
+      if (token.isEmpty) {
+        throw const ApiException(
+          message: 'The server returned an empty deposit QR.',
+        );
+      }
+      await showDialog<void>(
+        context: context,
+        builder:
+            (dialogContext) => Dialog(
+              child: SizedBox(
+                width: 320,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.8,
+                  ),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Locker deposit QR',
+                          style: Theme.of(dialogContext).textTheme.titleLarge,
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          '${result['locker_name']} · ${result['locker_code']}',
+                        ),
+                        Text('Open drawer ${result['drawer_number']}'),
+                        const SizedBox(height: 14),
+                        SizedBox.square(
+                          dimension: 224,
+                          child: QrImageView(
+                            data: token,
+                            version: QrVersions.auto,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'This one-time code expires in 5 minutes. Scan it at the assigned locker.',
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 10),
+                        SelectableText(
+                          token,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(dialogContext).textTheme.bodySmall,
+                        ),
+                        TextButton.icon(
+                          onPressed: () async {
+                            await Clipboard.setData(ClipboardData(text: token));
+                            if (dialogContext.mounted) {
+                              ScaffoldMessenger.of(dialogContext).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'QR token copied for the locker simulator.',
+                                  ),
+                                ),
+                              );
+                            }
+                          },
+                          icon: const Icon(Icons.copy_rounded),
+                          label: const Text('Copy token for simulator'),
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.of(dialogContext).pop(),
+                          child: const Text('Close'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isUpdatingProgress = false;
+        _depositQrError = error.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
 
   Future<void> _confirmProgress(String action) async {
     final isPickup = action == 'picked_up';
@@ -754,7 +1024,7 @@ class _CourierOrderDetailsSheetState extends State<_CourierOrderDetailsSheet> {
             ),
             content: Text(
               isPickup
-                  ? 'Confirm that you have received this package for delivery.'
+                  ? 'Confirm that you have collected the packages from the listed seller locations and are ready to deliver them to the locker.'
                   : 'Confirm that you placed this package in its assigned station. The customer will be notified.',
             ),
             actions: [
@@ -824,6 +1094,30 @@ class _CourierOrderDetailsSheetState extends State<_CourierOrderDetailsSheet> {
                 ],
               ),
               const SizedBox(height: 22),
+              _SectionHeading(
+                title: 'Seller pickup route',
+                count: order.pickupStops.length,
+              ),
+              const SizedBox(height: 10),
+              if (order.pickupStops.isEmpty)
+                const _EmptyPanel(
+                  icon: Icons.storefront_outlined,
+                  title: 'Seller locations are not available',
+                  subtitle:
+                      'Ask the admin to add pickup locations to the ordered products.',
+                )
+              else
+                ...order.pickupStops.asMap().entries.map(
+                  (entry) => Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: _OrderInfoRow(
+                      icon: Icons.storefront_outlined,
+                      title: '${entry.key + 1}. ${entry.value.name}',
+                      detail: entry.value.address,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 16),
               _SectionHeading(title: 'Locker destination', count: null),
               const SizedBox(height: 10),
               _OrderInfoRow(
@@ -941,22 +1235,50 @@ class _CourierOrderDetailsSheetState extends State<_CourierOrderDetailsSheet> {
                   )
                 else
                   FilledButton.icon(
-                    onPressed:
-                        _isUpdatingProgress
-                            ? null
-                            : () => _confirmProgress('delivered_to_locker'),
+                    onPressed: _isUpdatingProgress ? null : _showDepositQr,
                     icon:
                         _isUpdatingProgress
                             ? const SizedBox.square(
                               dimension: 18,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
-                            : const Icon(Icons.check_circle_outline),
-                    label: const Text('Confirm placed at station'),
+                            : const Icon(Icons.qr_code_2_rounded),
+                    label: const Text('Show locker deposit QR'),
                   ),
+                if (_depositQrError != null) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: colors.destructive.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: colors.destructive.withValues(alpha: 0.3),
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.error_outline_rounded,
+                          color: colors.destructive,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _depositQrError!,
+                            style: TextStyle(color: colors.destructive),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 8),
                 Text(
-                  'These confirmations update the order in the app. Locker hardware is not connected yet.',
+                  order.courierPickedUpAt == null
+                      ? 'Confirm pickup first. At the station, show this one-time QR to open the reserved drawer.'
+                      : 'Scan the one-time QR at the assigned locker. The order becomes ready only after the drawer is closed.',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: colors.mutedForeground,
                   ),

@@ -213,6 +213,15 @@
 .assignment-message-error {
   color: #b42318;
 }
+.assignment-message-error p {
+  margin: 0;
+}
+.assignment-message-error .assignment-submit {
+  width: fit-content;
+  margin-top: 0.6rem;
+  color: #ffffff;
+  text-decoration: none;
+}
 .assignment-message-success {
   color: #067647;
 }
@@ -240,6 +249,35 @@
 .timeline-list {
   position: relative;
   gap: 0;
+}
+.order-pickup-route {
+  display: grid;
+  gap: 0.8rem;
+  margin: 0.9rem 0 0;
+  padding-inline-start: 1.35rem;
+}
+.order-pickup-route li {
+  padding-inline-start: 0.25rem;
+  color: var(--sd-primary);
+}
+.order-pickup-route li strong,
+.order-pickup-route li span {
+  display: block;
+}
+.order-pickup-route li strong {
+  color: var(--sd-text);
+  font-size: 0.86rem;
+}
+.order-pickup-route li span {
+  margin-top: 0.18rem;
+  color: var(--sd-muted);
+  font-size: 0.76rem;
+  line-height: 1.45;
+}
+.empty-state-copy {
+  color: var(--sd-muted);
+  font-size: 0.84rem;
+  line-height: 1.5;
 }
 .timeline-row {
   position: relative;

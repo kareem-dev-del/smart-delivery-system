@@ -2,11 +2,25 @@ import { apiGet, apiPatch, apiPost } from "./client";
 
 export type ProductSize = "small" | "medium" | "large";
 
+export interface PickupLocation {
+  id: number;
+  name: string;
+  address: string;
+  latitude: string;
+  longitude: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type PickupLocationInput = Omit<PickupLocation, "id" | "created_at" | "updated_at">;
+
 export interface AdminProduct {
   id: number;
   name: string;
   category: number | null;
   category_name: string | null;
+  pickup_location: PickupLocation | null;
   image: string | null;
   description: string;
   price: string;
@@ -20,6 +34,7 @@ export interface AdminProduct {
 export interface ProductInput {
   name: string;
   category_id: number | null;
+  pickup_location_id: number | null;
   image: File | null;
   clear_image: boolean;
   description: string;
@@ -33,6 +48,7 @@ function productFormData(product: ProductInput): FormData {
   const data = new FormData();
   data.append("name", product.name);
   data.append("category_id", product.category_id === null ? "" : String(product.category_id));
+  data.append("pickup_location_id", product.pickup_location_id === null ? "" : String(product.pickup_location_id));
   data.append("description", product.description);
   data.append("price", product.price);
   data.append("stock", String(product.stock));
@@ -84,6 +100,29 @@ export function updateCategory(
 
 export function getAdminProducts(accessToken: string): Promise<AdminProduct[]> {
   return apiGet<AdminProduct[]>("/api/products/admin/", accessToken);
+}
+
+export function getPickupLocations(accessToken: string): Promise<PickupLocation[]> {
+  return apiGet<PickupLocation[]>("/api/products/admin/pickup-locations/", accessToken);
+}
+
+export function createPickupLocation(
+  accessToken: string,
+  location: PickupLocationInput,
+): Promise<PickupLocation> {
+  return apiPost<PickupLocation>("/api/products/admin/pickup-locations/", accessToken, location);
+}
+
+export function updatePickupLocation(
+  accessToken: string,
+  locationId: number,
+  location: Partial<PickupLocationInput>,
+): Promise<PickupLocation> {
+  return apiPatch<PickupLocation>(
+    `/api/products/admin/pickup-locations/${locationId}/`,
+    accessToken,
+    location,
+  );
 }
 
 export function createProduct(

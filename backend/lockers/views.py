@@ -1,4 +1,5 @@
 import math
+import uuid
 
 from django.db.models import Count, Q
 from .services import (
@@ -13,7 +14,7 @@ from .services import (
 from django.db import transaction
 from .openapi import LOCKER_DEVICE_IDEMPOTENCY_KEY_PARAMETER
 
-from orders.models import Order
+from orders.models import Order, QRToken
 
 from .idempotency import (
     OpenCommandReplayUnavailable,
@@ -42,6 +43,9 @@ from orders.services import (
     confirm_package_collection,
     authorize_return_by_qr,
     confirm_package_return,
+    authorize_courier_deposit_by_qr,
+    confirm_order_deposit,
+    hash_qr_token,
 
 )
 
@@ -83,6 +87,10 @@ from .serializers import (
     LockerDeviceActivationSerializer,
     NearbyLockerQuerySerializer,
     NearbyLockerSerializer,
+    LockerDepositScanSerializer,
+    LockerDepositScanResponseSerializer,
+    LockerSimulatorDepositConfirmationResponseSerializer,
+    LockerSimulatorCollectionConfirmationResponseSerializer,
 )
 
 
@@ -364,11 +372,257 @@ class LockerStationRetrieveAPIView(generics.RetrieveAPIView):
 
 @extend_schema(
     tags=["Locker Device"],
+    request=LockerDepositScanSerializer,
+    parameters=[LOCKER_DEVICE_IDEMPOTENCY_KEY_PARAMETER],
+    responses={status.HTTP_200_OK: LockerDepositScanResponseSerializer},
+)
+class LockerDepositScanAPIView(APIView):
+    """Locker-device scan endpoint for the courier's one-time deposit QR."""
+
+    permission_classes = [IsLockerDevice]
+    throttle_classes = [LockerQRScanRateThrottle]
+
+    @transaction.atomic
+    def post(self, request):
+        serializer = LockerDepositScanSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        idempotency_key = parse_idempotency_key(request)
+        try:
+            device = LockerDevice.objects.select_for_update().get(
+                user=request.user, is_active=True
+            )
+        except LockerDevice.DoesNotExist:
+            return Response({"device": "Active locker device not found."}, status=400)
+
+        operation = LockerDeviceRequest.Operation.DEPOSIT_SCAN
+        token = serializer.validated_data["token"]
+        request_hash = build_request_hash(operation=operation, payload={"token": token})
+        receipt = get_replay_receipt(
+            locker_device=device,
+            idempotency_key=idempotency_key,
+            operation=operation,
+            request_hash=request_hash,
+        )
+        if receipt is not None:
+            if not receipt.order_id or not can_replay_open_command(receipt=receipt):
+                raise OpenCommandReplayUnavailable()
+            order = Order.objects.select_for_update().get(id=receipt.order_id)
+            if order.status != Order.Status.ASSIGNED or order.locker_station_id != device.locker_station_id:
+                raise OpenCommandReplayUnavailable()
+            return Response(receipt.response_body, status=receipt.response_status, headers={"Cache-Control": "no-store"})
+
+        try:
+            order, drawer = authorize_courier_deposit_by_qr(
+                raw_token=token,
+                device_user=request.user,
+            )
+        except DjangoValidationError as error:
+            detail = getattr(error, "message_dict", {"detail": error.messages})
+            return Response(detail, status=status.HTTP_400_BAD_REQUEST)
+
+        data = LockerDepositScanResponseSerializer(instance={
+            "command": "open_drawer",
+            "drawer_number": drawer.number,
+            "order_public_id": order.public_id,
+            "locker_code": device.locker_station.code,
+        }).data
+        create_completed_receipt(
+            locker_device=device,
+            order=order,
+            operation=operation,
+            idempotency_key=idempotency_key,
+            request_hash=request_hash,
+            response_status=status.HTTP_200_OK,
+            response_body=data,
+        )
+        return Response(data, status=status.HTTP_200_OK, headers={"Cache-Control": "no-store"})
+
+
+@extend_schema(
+    tags=["Locker Simulator"],
+    request=LockerDepositScanSerializer,
+    responses={status.HTTP_200_OK: LockerDepositScanResponseSerializer},
+)
+class AdminLockerSimulatorDepositScanAPIView(APIView):
+    """Use the same QR authorization as a device, with simulated hardware."""
+
+    permission_classes = [IsAdminRole]
+
+    @transaction.atomic
+    def post(self, request):
+        serializer = LockerDepositScanSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        raw_token = serializer.validated_data["token"]
+        try:
+            token_record = QRToken.objects.select_related("order").get(
+                token_hash=hash_qr_token(raw_token)
+            )
+            device = LockerDevice.objects.select_for_update().select_related(
+                "locker_station"
+            ).get(locker_station_id=token_record.order.locker_station_id, is_active=True)
+        except (QRToken.DoesNotExist, LockerDevice.DoesNotExist):
+            return Response({"token": "Invalid QR token or no active device at its station."}, status=400)
+        try:
+            order, drawer = authorize_courier_deposit_by_qr(
+                raw_token=raw_token,
+                device_user=device.user,
+            )
+        except DjangoValidationError as error:
+            detail = getattr(error, "message_dict", {"detail": error.messages})
+            return Response(detail, status=status.HTTP_400_BAD_REQUEST)
+
+        response = {
+            "command": "open_drawer",
+            "drawer_number": drawer.number,
+            "order_public_id": str(order.public_id),
+            "locker_code": device.locker_station.code,
+        }
+        create_completed_receipt(
+            locker_device=device,
+            order=order,
+            operation=LockerDeviceRequest.Operation.DEPOSIT_SCAN,
+            idempotency_key=uuid.uuid4(),
+            request_hash=build_request_hash(
+                operation=LockerDeviceRequest.Operation.DEPOSIT_SCAN,
+                payload={"token_hash": hash_qr_token(raw_token)},
+            ),
+            response_status=status.HTTP_200_OK,
+            response_body=response,
+        )
+        return Response(response, status=status.HTTP_200_OK, headers={"Cache-Control": "no-store"})
+
+
+@extend_schema(
+    tags=["Locker Simulator"],
+    request=None,
+    responses={status.HTTP_200_OK: LockerSimulatorDepositConfirmationResponseSerializer},
+)
+class AdminLockerSimulatorDepositConfirmationAPIView(APIView):
+    permission_classes = [IsAdminRole]
+
+    @transaction.atomic
+    def post(self, request, public_id):
+        try:
+            order = Order.objects.select_related("locker_station").get(public_id=public_id)
+            device = LockerDevice.objects.select_related("locker_station").get(
+                locker_station_id=order.locker_station_id,
+                is_active=True,
+            )
+            if order.status != Order.Status.READY_FOR_PICKUP:
+                order = confirm_order_deposit(order_public_id=public_id, device_user=device.user)
+        except (Order.DoesNotExist, LockerDevice.DoesNotExist):
+            return Response({"order": "Order or active locker device not found."}, status=404)
+        except DjangoValidationError as error:
+            detail = getattr(error, "message_dict", {"detail": error.messages})
+            return Response(detail, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response({
+            "order_public_id": str(order.public_id),
+            "status": order.status,
+            "locker_code": order.locker_station.code,
+            "drawer_number": order.assigned_drawer.number,
+        }, status=status.HTTP_200_OK)
+
+
+@extend_schema(
+    tags=["Locker Simulator"],
+    request=PickupQRScanSerializer,
+    responses={status.HTTP_200_OK: LockerDepositScanResponseSerializer},
+)
+class AdminLockerSimulatorPickupScanAPIView(APIView):
+    """Simulate a customer's pickup QR scan using the station's active device."""
+
+    permission_classes = [IsAdminRole]
+
+    @transaction.atomic
+    def post(self, request):
+        serializer = PickupQRScanSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        raw_token = serializer.validated_data["token"]
+        try:
+            token_record = QRToken.objects.select_related("order").get(
+                token_hash=hash_qr_token(raw_token)
+            )
+            device = LockerDevice.objects.select_for_update().select_related(
+                "locker_station"
+            ).get(locker_station_id=token_record.order.locker_station_id, is_active=True)
+        except (QRToken.DoesNotExist, LockerDevice.DoesNotExist):
+            return Response({"token": "Invalid QR token or no active device at its station."}, status=400)
+        try:
+            order, drawer = authorize_pickup_by_qr(
+                raw_token=raw_token,
+                device_user=device.user,
+            )
+        except DjangoValidationError as error:
+            detail = getattr(error, "message_dict", {"detail": error.messages})
+            return Response(detail, status=status.HTTP_400_BAD_REQUEST)
+
+        response = {
+            "command": "open_drawer",
+            "drawer_number": drawer.number,
+            "order_public_id": str(order.public_id),
+            "locker_code": device.locker_station.code,
+        }
+        create_completed_receipt(
+            locker_device=device,
+            order=order,
+            operation=LockerDeviceRequest.Operation.PICKUP_SCAN,
+            idempotency_key=uuid.uuid4(),
+            request_hash=build_request_hash(
+                operation=LockerDeviceRequest.Operation.PICKUP_SCAN,
+                payload={"token_hash": hash_qr_token(raw_token)},
+            ),
+            response_status=status.HTTP_200_OK,
+            response_body=response,
+        )
+        return Response(response, status=status.HTTP_200_OK, headers={"Cache-Control": "no-store"})
+
+
+@extend_schema(
+    tags=["Locker Simulator"],
+    request=None,
+    responses={status.HTTP_200_OK: LockerSimulatorCollectionConfirmationResponseSerializer},
+)
+class AdminLockerSimulatorCollectionConfirmationAPIView(APIView):
+    permission_classes = [IsAdminRole]
+
+    @transaction.atomic
+    def post(self, request, public_id):
+        try:
+            order = Order.objects.select_related(
+                "locker_station", "assigned_drawer"
+            ).get(public_id=public_id)
+            device = LockerDevice.objects.select_related("locker_station").get(
+                locker_station_id=order.locker_station_id,
+                is_active=True,
+            )
+            if order.status != Order.Status.COLLECTED:
+                order, drawer = confirm_package_collection(
+                    order_public_id=public_id,
+                    device_user=device.user,
+                )
+            else:
+                drawer = order.assigned_drawer
+        except (Order.DoesNotExist, LockerDevice.DoesNotExist):
+            return Response({"order": "Order or active locker device not found."}, status=404)
+        except DjangoValidationError as error:
+            detail = getattr(error, "message_dict", {"detail": error.messages})
+            return Response(detail, status=status.HTTP_400_BAD_REQUEST)
+
+        return Response({
+            "order_public_id": str(order.public_id),
+            "status": order.status,
+            "locker_code": order.locker_station.code,
+            "drawer_number": drawer.number,
+            "drawer_status": drawer.status,
+        }, status=status.HTTP_200_OK)
+
+
+@extend_schema(
+    tags=["Locker Device"],
     request=PickupQRScanSerializer,
     parameters=[LOCKER_DEVICE_IDEMPOTENCY_KEY_PARAMETER],
-    responses={
-        status.HTTP_200_OK: OpenDrawerAuthorizationSerializer,
-    },
+    responses={status.HTTP_200_OK: OpenDrawerAuthorizationSerializer},
 )
 class LockerPickupScanAPIView(APIView):
     permission_classes = [IsLockerDevice]

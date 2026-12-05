@@ -42,6 +42,7 @@ export interface AdminOrder {
   updated_at: string;
   items: OrderItem[];
   steps: OrderTimelineStep[];
+  pickup_stops: CourierPickupStop[];
   customer: number;
   customer_username: string;
   assigned_courier: number | null;
@@ -68,6 +69,14 @@ export interface CourierAssignment {
   distance_km?: number;
   distance_method?: "straight_line";
   location_updated_at?: string;
+  pickup_stops?: CourierPickupStop[];
+}
+
+export interface CourierPickupStop {
+  name: string;
+  address: string;
+  latitude: string;
+  longitude: string;
 }
 
 export interface CourierAssignmentPlanItem {
@@ -78,6 +87,7 @@ export interface CourierAssignmentPlanItem {
   courier_username: string;
   distance_km: number;
   location_updated_at: string;
+  pickup_stops: CourierPickupStop[];
 }
 
 export interface CourierAssignmentPlan {

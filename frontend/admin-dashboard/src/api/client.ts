@@ -18,12 +18,34 @@ export class ApiRequestError extends Error {
   details: unknown;
 
   constructor(status: number, statusText: string, details: unknown) {
-    super(`API request failed (${status} ${statusText}).`);
+    super(formatApiError(status, statusText, details));
     this.name = "ApiRequestError";
     this.status = status;
     this.statusText = statusText;
     this.details = details;
   }
+}
+
+function formatApiError(status: number, statusText: string, details: unknown): string {
+  const fallback = `API request failed (${status} ${statusText}).`;
+  if (typeof details === "string" && details.trim()) return details;
+  if (!details || typeof details !== "object" || Array.isArray(details)) return fallback;
+
+  const payload = details as Record<string, unknown>;
+  const preferred = payload.detail ?? payload.message ?? payload.non_field_errors;
+  if (typeof preferred === "string" && preferred.trim()) return preferred;
+  if (Array.isArray(preferred)) {
+    const messages = preferred.filter((item): item is string => typeof item === "string");
+    if (messages.length) return messages.join(" ");
+  }
+
+  const messages = Object.entries(payload).flatMap(([field, value]) => {
+    const values = Array.isArray(value) ? value : [value];
+    return values
+      .filter((item): item is string => typeof item === "string")
+      .map((item) => `${field}: ${item}`);
+  });
+  return messages.length ? messages.join(" ") : fallback;
 }
 
 async function parseResponse(response: Response): Promise<unknown> {

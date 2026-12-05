@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>تحديث شحنتك من SmartDrop</title>
+</head>
+<body style="margin:0;padding:24px;background:#f2f5fa;color:#14243a;font-family:Arial,sans-serif;">
+  <table role="presentation" style="width:100%;max-width:620px;margin:20px auto;background:#fff;border:1px solid #dce5f0;border-radius:16px;border-spacing:0;overflow:hidden;">
+    <tr>
+      <td style="padding:22px 26px;background:#10233f;color:#fff;font-size:20px;font-weight:bold;">SmartDrop</td>
+    </tr>
+    <tr>
+      <td style="padding:28px 26px 10px;">
+        <p style="margin:0 0 10px;color:#1764db;font-size:13px;font-weight:bold;">تحديث شحنتك</p>
+        <h1 style="margin:0 0 12px;font-size:24px;line-height:1.5;">{{ status_text }}</h1>
+        <p style="margin:0;color:#52657c;font-size:16px;line-height:1.8;">{{ message }}</p>
+      </td>
+    </tr>
+    {% if order_reference or locker_name or deadline %}
+    <tr>
+      <td style="padding:12px 26px 22px;">
+        <table role="presentation" style="width:100%;background:#f7f9fc;border-radius:12px;border-spacing:0;">
+          {% if order_reference %}<tr><td style="padding:12px 15px;color:#687990;border-bottom:1px solid #e5ebf2;">رقم الشحنة</td><td dir="ltr" style="padding:12px 15px;text-align:left;font-weight:bold;border-bottom:1px solid #e5ebf2;">{{ order_reference }}</td></tr>{% endif %}
+          {% if locker_name %}<tr><td style="padding:12px 15px;color:#687990;border-bottom:1px solid #e5ebf2;">محطة الاستلام</td><td style="padding:12px 15px;font-weight:bold;border-bottom:1px solid #e5ebf2;">{{ locker_name }}</td></tr>{% endif %}
+          {% if locker_address %}<tr><td style="padding:12px 15px;color:#687990;border-bottom:1px solid #e5ebf2;">العنوان</td><td style="padding:12px 15px;line-height:1.6;border-bottom:1px solid #e5ebf2;">{{ locker_address }}</td></tr>{% endif %}
+          {% if drawer_number %}<tr><td style="padding:12px 15px;color:#687990;border-bottom:1px solid #e5ebf2;">رقم الدرج</td><td style="padding:12px 15px;font-weight:bold;border-bottom:1px solid #e5ebf2;">{{ drawer_number }}</td></tr>{% endif %}
+          {% if deadline %}<tr><td style="padding:12px 15px;color:#687990;">آخر موعد للاستلام</td><td dir="ltr" style="padding:12px 15px;text-align:left;font-weight:bold;">{{ deadline }}</td></tr>{% endif %}
+        </table>
+      </td>
+    </tr>
+    {% endif %}
+    <tr>
+      <td style="padding:0 26px 24px;text-align:center;">
+        {% if tracking_url %}
+          <a href="{{ tracking_url }}" style="display:inline-block;padding:13px 22px;background:#2166dc;color:#fff;text-decoration:none;border-radius:9px;font-weight:bold;">تتبّع الشحنة</a>
+        {% else %}
+          <p style="margin:0;color:#52657c;line-height:1.7;">لفتح تفاصيل التتبع، ادخل إلى تطبيق SmartDrop ثم اختر «طلباتي».</p>
+        {% endif %}
+        {% if show_pickup_qr_note %}<p style="margin:18px 0 0;color:#687990;font-size:13px;line-height:1.7;">رمز QR للاستلام موجود داخل التطبيق. لا تشاركه مع أي شخص.</p>{% endif %}
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:16px 26px;background:#f7f9fc;color:#8794a5;text-align:center;font-size:12px;">رسالة آلية من SmartDrop بشأن حالة طلبك.</td>
+    </tr>
+  </table>
+</body>
+</html>

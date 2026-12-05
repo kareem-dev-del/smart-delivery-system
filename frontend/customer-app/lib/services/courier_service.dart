@@ -53,7 +53,12 @@ class CourierService {
   }) async {
     await _client.post<Map<String, dynamic>>(
       '/api/accounts/couriers/me/location/',
-      body: {'latitude': latitude, 'longitude': longitude},
+      // Django's DecimalField accepts at most six decimal places. Sending the
+      // raw GPS doubles can serialize as 15+ decimal places and get rejected.
+      body: {
+        'latitude': latitude.toStringAsFixed(6),
+        'longitude': longitude.toStringAsFixed(6),
+      },
     );
   }
 
@@ -80,6 +85,12 @@ class CourierService {
       body: {'action': action},
     );
     return CourierOrder.fromJson(response);
+  }
+
+  Future<Map<String, dynamic>> issueDepositQr(String orderId) {
+    return _client.post<Map<String, dynamic>>(
+      '/api/orders/$orderId/deposit-qr/',
+    );
   }
 
   List<CourierOrder> _readOrders(dynamic response) {

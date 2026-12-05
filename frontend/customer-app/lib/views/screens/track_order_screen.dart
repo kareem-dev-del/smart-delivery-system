@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shopease_mobile/core/dependency_injection/di.dart';
 import 'package:shopease_mobile/core/theme/app_theme.dart';
 import 'package:shopease_mobile/core/utils/date_formatter.dart';
@@ -38,6 +39,7 @@ class _TrackOrderView extends StatefulWidget {
 
 class _TrackOrderViewState extends State<_TrackOrderView> {
   Timer? _refreshTimer;
+  bool _isIssuingPickupQr = false;
 
   @override
   void initState() {
@@ -205,6 +207,32 @@ class _TrackOrderViewState extends State<_TrackOrderView> {
                 ),
                 const SizedBox(height: 20),
 
+                if (tracking.status == 'ready_for_pickup') ...[
+                  FilledButton.icon(
+                    onPressed: _isIssuingPickupQr ? null : _showPickupQr,
+                    icon: _isIssuingPickupQr
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.qr_code_2_rounded),
+                    label: Text(
+                      _isIssuingPickupQr ? 'Preparing QR...' : 'Show pickup QR',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'Show this one-time QR at the locker to open your reserved drawer.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: context.colors.mutedForeground,
+                      fontSize: 12,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                ],
+
                 // ── Timeline ─────────────────────────────────────────
                 if (tracking.steps.isNotEmpty)
                   Container(
@@ -230,6 +258,69 @@ class _TrackOrderViewState extends State<_TrackOrderView> {
         },
       ),
     );
+  }
+
+  Future<void> _showPickupQr() async {
+    setState(() => _isIssuingPickupQr = true);
+    try {
+      final response = await AppBlocProviders.trackOrderService.issuePickupQr(
+        widget.orderId,
+      );
+      if (!mounted) return;
+      setState(() => _isIssuingPickupQr = false);
+      final token = (response['token'] ?? '').toString();
+      if (token.isEmpty) {
+        throw Exception('The server returned an empty pickup QR.');
+      }
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => Dialog(
+          child: SizedBox(
+            width: 320,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.8,
+              ),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Customer pickup QR',
+                      style: Theme.of(dialogContext).textTheme.titleLarge,
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 8),
+                    Text('${response['locker_name'] ?? 'Locker'} · ${response['locker_code'] ?? ''}'),
+                    const SizedBox(height: 16),
+                    SizedBox.square(
+                      dimension: 224,
+                      child: QrImageView(data: token, version: QrVersions.auto),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'This QR is one-time use. Scan it at the assigned locker to open the drawer.',
+                      textAlign: TextAlign.center,
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.of(dialogContext).pop(),
+                      child: const Text('Close'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _isIssuingPickupQr = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString().replaceFirst('Exception: ', ''))),
+      );
+    }
   }
 
   String _statusLabel(OrderTracking tracking) => switch (tracking.status) {

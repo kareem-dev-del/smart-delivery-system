@@ -16,11 +16,13 @@ from accounts.views import (
 
 
 from config.health import health, readiness
+from orders.public_tracking import public_order_tracking
 
 
 urlpatterns = [
 
     path("health/", health, name="health"),
+    path("track/<str:token>/", public_order_tracking, name="public-order-tracking"),
     path("ready/", readiness, name="readiness"),
     path("admin/", admin.site.urls),
     path(

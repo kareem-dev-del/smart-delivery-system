@@ -1,6 +1,28 @@
 from rest_framework import serializers
 
-from .models import Category, Product
+from .models import Category, PickupLocation, Product
+
+
+class PickupLocationSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PickupLocation
+        fields = (
+            "id",
+            "name",
+            "address",
+            "latitude",
+            "longitude",
+            "is_active",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = ("id", "created_at", "updated_at")
+
+
+class PickupLocationSummarySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = PickupLocation
+        fields = ("id", "name")
 
 
 class CategorySerializer(serializers.ModelSerializer):
@@ -35,6 +57,14 @@ class ProductSerializer(serializers.ModelSerializer):
         allow_null=True,
         write_only=True,
     )
+    pickup_location = PickupLocationSummarySerializer(read_only=True, allow_null=True)
+    pickup_location_id = serializers.PrimaryKeyRelatedField(
+        source="pickup_location",
+        queryset=PickupLocation.objects.all(),
+        required=False,
+        allow_null=True,
+        write_only=True,
+    )
 
     class Meta:
         model = Product
@@ -44,6 +74,8 @@ class ProductSerializer(serializers.ModelSerializer):
             "category",
             "category_name",
             "category_id",
+            "pickup_location",
+            "pickup_location_id",
             "image",
             "clear_image",
             "description",

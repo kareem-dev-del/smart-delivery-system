@@ -4,8 +4,10 @@
 @import './styles/orders.css';
 @import './styles/operations.css';
 @import './styles/lockers.css';
+@import './styles/locker-simulator.css';
 @import './styles/devices.css';
 @import './styles/products.css';
+@import './styles/pickup-locations.css';
 @import './styles/categories.css';
 @import './styles/people.css';
 @import './styles/auth.css';
