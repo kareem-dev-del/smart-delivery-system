@@ -254,6 +254,14 @@ class OrderDepositAPIViewTests(APITestCase):
         self.assertEqual(
             LockerDeviceRequest.objects.filter(
                 locker_device__user=self.device_user,
+                operation=LockerDeviceRequest.Operation.DEPOSIT_CONFIRMATION,
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            LockerDeviceRequest.objects.filter(
+                locker_device__user=self.device_user,
+                operation=LockerDeviceRequest.Operation.DEPOSIT_SCAN,
             ).count(),
             1,
         )
