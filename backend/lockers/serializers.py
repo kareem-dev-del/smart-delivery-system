@@ -234,6 +234,21 @@ class LockerDepositScanResponseSerializer(serializers.Serializer):
     locker_code = serializers.CharField(read_only=True)
 
 
+class LockerSimulatorDepositConfirmationResponseSerializer(serializers.Serializer):
+    order_public_id = serializers.UUIDField(read_only=True)
+    status = serializers.CharField(read_only=True)
+    locker_code = serializers.CharField(read_only=True)
+    drawer_number = serializers.IntegerField(read_only=True)
+
+
+class LockerSimulatorCollectionConfirmationResponseSerializer(serializers.Serializer):
+    order_public_id = serializers.UUIDField(read_only=True)
+    status = serializers.CharField(read_only=True)
+    locker_code = serializers.CharField(read_only=True)
+    drawer_number = serializers.IntegerField(read_only=True)
+    drawer_status = serializers.CharField(read_only=True)
+
+
 class OpenDrawerAuthorizationSerializer(serializers.Serializer):
     command = serializers.CharField(read_only=True)
     drawer_number = serializers.IntegerField(read_only=True)

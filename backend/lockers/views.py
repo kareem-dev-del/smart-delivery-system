@@ -89,6 +89,8 @@ from .serializers import (
     NearbyLockerSerializer,
     LockerDepositScanSerializer,
     LockerDepositScanResponseSerializer,
+    LockerSimulatorDepositConfirmationResponseSerializer,
+    LockerSimulatorCollectionConfirmationResponseSerializer,
 )
 
 
@@ -493,6 +495,7 @@ class AdminLockerSimulatorDepositScanAPIView(APIView):
 @extend_schema(
     tags=["Locker Simulator"],
     request=None,
+    responses={status.HTTP_200_OK: LockerSimulatorDepositConfirmationResponseSerializer},
 )
 class AdminLockerSimulatorDepositConfirmationAPIView(APIView):
     permission_classes = [IsAdminRole]
@@ -575,7 +578,11 @@ class AdminLockerSimulatorPickupScanAPIView(APIView):
         return Response(response, status=status.HTTP_200_OK, headers={"Cache-Control": "no-store"})
 
 
-@extend_schema(tags=["Locker Simulator"], request=None)
+@extend_schema(
+    tags=["Locker Simulator"],
+    request=None,
+    responses={status.HTTP_200_OK: LockerSimulatorCollectionConfirmationResponseSerializer},
+)
 class AdminLockerSimulatorCollectionConfirmationAPIView(APIView):
     permission_classes = [IsAdminRole]
 
