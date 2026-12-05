@@ -1,0 +1,39 @@
+# Notification delivery channels
+
+SmartDrop stores in-app notifications and can deliver email, push notifications, and transactional SMS. For customers, one transactional email is queued only when the order becomes `ready_for_pickup`; courier assignment and pickup milestones remain in-app updates. The email goes to the address on the customer's account and includes the status, order reference, locker details when available, and a signed tracking link when a public HTTPS origin is configured. Pickup QR codes and tokens stay inside the app and are never emailed. Re-running a successfully completed email task does not send that same notification again.
+
+## Email configuration
+
+The local default uses Django's console email backend, which prints messages in the backend logs and does not send them to customers. To send real email, configure a Brevo account and verified sender, then put its SMTP credentials in your private `backend/.env` or in the hosting provider's secret variables:
+
+- `EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend`
+- `EMAIL_HOST=smtp-relay.brevo.com`, `EMAIL_PORT=587`, and `EMAIL_USE_TLS=True`
+- `EMAIL_HOST_USER` to the SMTP login shown in Brevo
+- `EMAIL_HOST_PASSWORD` to the Brevo SMTP key (not an API key)
+- `DEFAULT_FROM_EMAIL` to the sender address verified in Brevo
+- `SMARTDROP_PUBLIC_BASE_URL` to the app's public HTTPS origin to include the tracking link
+
+Set the SMTP variables on both the Railway API and Celery Worker services. Keep SMTP credentials out of source control. Restart/redeploy those services after changing these settings. Delivery status `sent` means the SMTP server accepted the email; it does not guarantee delivery to the recipient's inbox.
+
+## Pickup-ready SMS
+
+The SMS includes a short order reference, locker station and address, pickup deadline, a signed public tracking link, and a reminder to show the pickup QR in the app. It never includes the pickup QR token. The public page only exposes order status and locker pickup details; its signed URL expires after seven days by default.
+
+The tracking link is served by the backend at `/track/<signed-token>/`. Set `SMARTDROP_PUBLIC_BASE_URL` to the public HTTPS origin that routes to this backend. Do not use localhost or an untrusted host.
+
+## Twilio configuration
+
+SMS delivery is disabled by default. Enable it only after all required settings are configured in the backend environment (`backend/.env` for local development):
+
+- `SMS_ENABLED=True`
+- `TWILIO_ACCOUNT_SID`
+- `TWILIO_AUTH_TOKEN`
+- Either `TWILIO_MESSAGING_SERVICE_SID` or `TWILIO_FROM_NUMBER`
+- `SMARTDROP_PUBLIC_BASE_URL` (must start with `https://`)
+- `SMS_DEFAULT_COUNTRY_CODE` (defaults to Egypt's `20`; phone profiles can use E.164 numbers to override it)
+
+Keep credentials out of source control. Configure an approved sender and confirm destination coverage and per-segment costs in the provider account before enabling SMS. Egyptian carrier delivery and sender registration may affect delivery and price.
+
+## Delivery status
+
+The admin Notifications page displays email and SMS status separately. SMS status `sent` means the provider accepted the request; a provider delivery-receipt webhook is not configured, so it does not prove that the handset received it. Missing phone, HTTPS tracking host, or provider configuration is recorded as `skipped` and no SMS is sent.

@@ -135,6 +135,7 @@ class LockerDeviceRequest(models.Model):
             "deposit_confirmation",
             "Deposit Confirmation",
         )
+        DEPOSIT_SCAN = "deposit_scan", "Deposit Scan"
         PICKUP_SCAN = "pickup_scan", "Pickup Scan"
         COLLECTION_CONFIRMATION = (
             "collection_confirmation",

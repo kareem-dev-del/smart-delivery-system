@@ -5,6 +5,8 @@ from .views import (
     ActiveCategoryListAPIView,
     AdminCategoryDetailAPIView,
     AdminCategoryListCreateAPIView,
+    AdminPickupLocationDetailAPIView,
+    AdminPickupLocationListCreateAPIView,
     ProductListCreateAPIView,
     ProductRetrieveUpdateAPIView,
 )
@@ -12,6 +14,16 @@ from .views import (
 urlpatterns = [
     path("categories/", ActiveCategoryListAPIView.as_view(), name="category-list"),
     path("admin/", AdminProductListAPIView.as_view(), name="admin-product-list"),
+    path(
+        "admin/pickup-locations/",
+        AdminPickupLocationListCreateAPIView.as_view(),
+        name="admin-pickup-location-list-create",
+    ),
+    path(
+        "admin/pickup-locations/<int:pk>/",
+        AdminPickupLocationDetailAPIView.as_view(),
+        name="admin-pickup-location-detail",
+    ),
     path(
         "admin/categories/",
         AdminCategoryListCreateAPIView.as_view(),

@@ -6,6 +6,7 @@ from .views import (
     OrderDrawerAssignmentAPIView,
     OrderListCreateAPIView,
     OrderPickupQRAPIView,
+    OrderCourierDepositQRAPIView,
     OrderCourierAssignmentAPIView,
     OrderNearestCourierAssignmentAPIView,
     CourierReturnOrderListAPIView,
@@ -46,6 +47,11 @@ urlpatterns = [
     "<uuid:public_id>/pickup-qr/",
     OrderPickupQRAPIView.as_view(),
     name="order-pickup-qr",
+    ),
+    path(
+        "<uuid:public_id>/deposit-qr/",
+        OrderCourierDepositQRAPIView.as_view(),
+        name="order-courier-deposit-qr",
     ),
     path(
         "<uuid:public_id>/tracking/",

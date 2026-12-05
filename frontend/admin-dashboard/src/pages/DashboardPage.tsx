@@ -15,6 +15,7 @@ import {
   RadioTower,
   RotateCw,
   ShieldCheck,
+  Users,
   Wifi,
 } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -23,6 +24,7 @@ import { getAuditLog, type AuditLogEntry } from "../api/audit";
 import { getDashboardSummary, type DashboardSummary } from "../api/dashboard";
 import { getAdminNotifications, type AdminNotification } from "../api/notifications";
 import { getAdminOrders, type AdminOrder } from "../api/orders";
+import { getAdminCouriers, type AdminCourier } from "../api/accounts";
 import { useAuth } from "../auth/AuthProvider";
 import { formatDate, formatLabel } from "../lib/format";
 import { useLocale } from "../i18n/LocaleProvider";
@@ -327,6 +329,7 @@ export function DashboardPage() {
   const [activity, setActivity] = useState<AuditLogEntry[]>([]);
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   const [notifications, setNotifications] = useState<AdminNotification[]>([]);
+  const [couriers, setCouriers] = useState<AdminCourier[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -339,18 +342,22 @@ export function DashboardPage() {
     if (!silent) setLoading(true);
     setError(null);
     try {
-      const [summaryData, auditData, ordersData, notificationsData] = await Promise.all([
+      const [summaryData, auditData, ordersData, notificationsData, courierData] = await Promise.all([
         getDashboardSummary(tokens.access),
         getAuditLog(tokens.access),
         getAdminOrders(tokens.access),
         getAdminNotifications(tokens.access),
+        getAdminCouriers(tokens.access),
       ]);
       setSummary(summaryData);
       setActivity(auditData.results.slice(0, 5));
       setOrders(ordersData.results.slice(0, 5));
       setNotifications(notificationsData.results.slice(0, 5));
+      setCouriers(courierData);
     } catch (caughtError) {
-      setError(caughtError instanceof Error ? caughtError.message : "Could not load dashboard.");
+      if (!silent || !summary) {
+        setError(caughtError instanceof Error ? caughtError.message : "Could not load dashboard.");
+      }
     } finally {
       if (!silent) setLoading(false);
     }
@@ -360,7 +367,7 @@ export function DashboardPage() {
     void loadDashboard();
   }, [tokens?.access]);
 
-  useAutoRefresh(() => loadDashboard(true), 20_000, Boolean(tokens?.access));
+  useAutoRefresh(() => loadDashboard(true), 10_000, Boolean(tokens?.access));
 
   const health = useMemo(() => summary ? getSystemHealth(summary) : null, [summary]);
   const activeOrders = summary
@@ -379,6 +386,9 @@ export function DashboardPage() {
   const criticalCount = summary
     ? summary.action_required.expired_orders + summary.action_required.failed_notifications
     : 0;
+  const couriersOnShift = couriers.filter((courier) => courier.is_active && courier.is_on_shift);
+  const availableCouriers = couriersOnShift.filter((courier) => courier.dispatch_status === "available").length;
+  const busyCouriers = couriersOnShift.filter((courier) => courier.dispatch_status === "busy").length;
   const healthCopy = !health
     ? t("Loading system checks...")
     : locale === "ar"
@@ -401,7 +411,7 @@ export function DashboardPage() {
           <p>{t("Here's what's happening across your delivery network.")}</p>
         </div>
         <div className="dashboard-welcome-right">
-          <div className="dashboard-date"><span>{dateLabel}</span><small>{t("Live overview")}</small></div>
+          <div className="dashboard-date"><span>{dateLabel}</span><small>{t("Auto-refreshes every 10 seconds")}</small></div>
           <div className={`dashboard-system-status dashboard-system-${health?.tone ?? "success"}`}>
             <i />
             <div><strong>{t(health?.label ?? "Connecting")}</strong><span>{healthCopy}</span></div>
@@ -424,6 +434,7 @@ export function DashboardPage() {
             <MetricCard title={t("In progress")} value={activeOrders} hint={t("Moving through fulfillment")} icon={Boxes} tone="amber" />
             <MetricCard title={t("Pending")} value={getCount(summary.orders_by_status, "pending")} hint={t("Awaiting processing")} icon={ClipboardList} tone="red" />
             <MetricCard title={t("Failed notifications")} value={summary.action_required.failed_notifications} hint={t("Delivery needs review")} icon={Bell} tone="violet" />
+            <MetricCard title={t("Couriers on shift")} value={couriersOnShift.length} hint={`${availableCouriers} ${t("available")} · ${busyCouriers} ${t("busy")}`} icon={Users} tone="green" />
           </section>
 
           <section className="dashboard-overview-grid">

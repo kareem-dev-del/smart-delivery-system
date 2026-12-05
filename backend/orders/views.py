@@ -38,6 +38,7 @@ from .serializers import (
     OrderDrawerAssignmentSerializer,
     OrderReadSerializer,
     PickupQRResponseSerializer,
+    CourierDepositQRResponseSerializer,
     OrderCourierAssignmentResponseSerializer,
     OrderCourierAssignmentSerializer,
     CourierReturnQRResponseSerializer,
@@ -54,6 +55,7 @@ from .services import (
     assign_order_to_drawer,
     confirm_order_deposit,
     issue_pickup_qr_token,
+    issue_courier_deposit_qr_token,
     assign_courier_to_order,
     assign_nearest_courier_to_order,
     issue_return_qr_token,
@@ -82,10 +84,11 @@ class AdminOrderListAPIView(generics.ListAPIView):
             Order.objects.select_related(
                 "customer",
                 "assigned_courier",
+                "assigned_courier__profile",
                 "locker_station",
                 "assigned_drawer",
             )
-            .prefetch_related("items")
+            .prefetch_related("items__product__pickup_location")
             .order_by("-created_at")
         )
 
@@ -198,10 +201,11 @@ class OrderListCreateAPIView(generics.ListCreateAPIView):
                 "customer",
                 "locker_station",
                 "assigned_drawer",
+                "assigned_courier",
+                "assigned_courier__profile",
             )
             .prefetch_related(
-                "items",
-                "items__product",
+                "items__product__pickup_location",
             )
             .order_by("-created_at")
         )
@@ -255,10 +259,11 @@ class OrderDetailAPIView(generics.RetrieveAPIView):
                 "customer",
                 "locker_station",
                 "assigned_drawer",
+                "assigned_courier",
+                "assigned_courier__profile",
             )
             .prefetch_related(
-                "items",
-                "items__product",
+                "items__product__pickup_location",
             )
             .order_by("-created_at")
         )
@@ -471,12 +476,45 @@ class OrderPickupQRAPIView(APIView):
                 "locker_address": order.locker_station.address,
             }
         )
-
         return Response(
             response_serializer.data,
             status=status.HTTP_200_OK,
             headers={"Cache-Control": "no-store"},
         ) 
+
+
+class OrderCourierDepositQRAPIView(APIView):
+    permission_classes = [IsCourier]
+
+    @extend_schema(
+        tags=["Courier"],
+        request=None,
+        responses={status.HTTP_200_OK: CourierDepositQRResponseSerializer},
+    )
+    def post(self, request, public_id):
+        try:
+            qr_token, raw_token = issue_courier_deposit_qr_token(
+                order_public_id=public_id,
+                courier=request.user,
+            )
+        except DjangoValidationError as error:
+            detail = getattr(error, "message_dict", {"detail": error.messages})
+            return Response(detail, status=status.HTTP_400_BAD_REQUEST)
+
+        order = qr_token.order
+        payload = {
+            "token": raw_token,
+            "expires_at": qr_token.expires_at,
+            "order_public_id": order.public_id,
+            "locker_name": order.locker_station.name,
+            "locker_code": order.locker_station.code,
+            "drawer_number": order.assigned_drawer.number,
+        }
+        return Response(
+            CourierDepositQRResponseSerializer(instance=payload).data,
+            status=status.HTTP_200_OK,
+            headers={"Cache-Control": "no-store"},
+        )
 
 
 
@@ -536,7 +574,7 @@ class OrderNearestCourierAssignmentAPIView(APIView):
     )
     def post(self, request, public_id):
         try:
-            order, distance_km, location_updated_at = assign_nearest_courier_to_order(
+            order, distance_km, location_updated_at, pickup_stops = assign_nearest_courier_to_order(
                 order_public_id=public_id,
                 actor=request.user,
             )
@@ -550,6 +588,7 @@ class OrderNearestCourierAssignmentAPIView(APIView):
                 "courier_id": order.assigned_courier_id,
                 "courier_username": order.assigned_courier.username,
                 "courier_assigned_at": order.courier_assigned_at,
+                "pickup_stops": pickup_stops,
             }
         ).data
         payload["distance_km"] = round(distance_km, 2)
@@ -599,7 +638,9 @@ class CourierProgressUpdateAPIView(APIView):
         except DjangoValidationError as error:
             detail = getattr(error, "message_dict", {"detail": error.messages})
             return Response(detail, status=status.HTTP_400_BAD_REQUEST)
-        return Response(CourierAssignmentOrderSerializer(order).data)
+        return Response(
+            CourierAssignmentOrderSerializer(order, context={"request": request}).data
+        )
 
 
 

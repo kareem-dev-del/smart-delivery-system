@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ClipboardList,
+  MapPin,
   Package,
   User,
   UserRoundPlus,
@@ -291,6 +292,7 @@ export function OrderDetailsPage() {
               assigned_courier: assignment.courier_id,
               assigned_courier_username: assignment.courier_username,
               courier_assigned_at: assignment.courier_assigned_at,
+              pickup_stops: assignment.pickup_stops ?? currentOrder.pickup_stops,
             }
           : currentOrder,
       );
@@ -329,10 +331,13 @@ export function OrderDetailsPage() {
       );
       setSelectedCourierId(String(assignment.courier_id));
       const distance = assignment.distance_km;
+      const pickupRoute = (assignment.pickup_stops ?? [])
+        .map((stop) => stop.name)
+        .join(" → ");
       setAssignmentNotice(
         locale === "ar"
-          ? `تم تعيين أقرب مندوب: ${assignment.courier_username}${distance == null ? "" : ` (حوالي ${distance} كم بخط مستقيم)`}.`
-          : `Nearest courier ${assignment.courier_username} assigned${distance == null ? "" : ` (${distance} km straight-line)`}.`,
+          ? `تم تعيين المندوب ${assignment.courier_username}${distance == null ? "" : ` (مسار تقريبي ${distance} كم)`}.${pickupRoute ? ` محطات الاستلام: ${pickupRoute}.` : ""}`
+          : `Courier ${assignment.courier_username} assigned${distance == null ? "" : ` (${distance} km estimated route)`}.${pickupRoute ? ` Pickup stops: ${pickupRoute}.` : ""}`,
       );
     } catch (caughtError) {
       setAssignmentError(
@@ -451,15 +456,15 @@ export function OrderDetailsPage() {
                   <h2 id="courier-assignment-heading">{t("Courier assignment")}</h2>
                 </div>
                 <p>
-                  {t("Auto assignment uses a courier's location shared in the last 5 minutes and straight-line distance to the assigned pickup station. Location is shared only while the courier is on shift and the app is open.")}
+                  {t("Auto assignment uses a courier's location shared in the last 5 minutes. It routes through configured seller pickup locations, or directly to the locker when none are configured. Location is shared only while the courier is on shift and the app is open.")}
                 </p>
 
                 <button
                   className="assignment-submit"
                   type="button"
                   onClick={handleNearestCourierAssignment}
-                  disabled={autoAssigningCourier || assigningCourier || !order.locker}
-                  title={!order.locker ? t("Assign a pickup station first.") : undefined}
+                  disabled={autoAssigningCourier || assigningCourier || !order.locker || assignableCouriers.length === 0}
+                  title={!order.locker ? t("Assign a pickup station first.") : assignableCouriers.length === 0 ? t("Create or activate an on-shift courier first.") : undefined}
                 >
                   <UserRoundPlus size={15} />
                   {t(autoAssigningCourier ? "Finding nearest courier..." : "Auto-assign nearest courier")}
@@ -467,9 +472,13 @@ export function OrderDetailsPage() {
               </div>
 
               {assignableCouriers.length === 0 ? (
-                <p className="assignment-message assignment-message-error">
-                  {t("No available on-shift couriers. Start a courier shift in People & access first.")}
-                </p>
+                <div className="assignment-message assignment-message-error">
+                  <p>{t("No available on-shift couriers. Start a courier shift in People & access first.")}</p>
+                  <Link className="assignment-submit" to="/people">
+                    <UserRoundPlus size={15} />
+                    {t("Create courier account")}
+                  </Link>
+                </div>
               ) : (
                 <form
                   className="order-assignment-form"
@@ -686,6 +695,26 @@ export function OrderDetailsPage() {
                   </div>
                 </div>
               ))}
+            </article>
+
+            <article className="detail-panel">
+              <div className="detail-panel-heading">
+                <MapPin size={17} />
+                <h3>{t("Seller pickup route")}</h3>
+              </div>
+              {order.pickup_stops.length === 0 ? (
+                <p className="empty-state-copy">{t("Pickup locations will appear when configured for the products and the courier shares a location.")}</p>
+              ) : (
+                <ol className="order-pickup-route">
+                  {order.pickup_stops.map((stop, index) => (
+                    <li key={`${stop.latitude}-${stop.longitude}-${index}`}>
+                      <strong>{stop.name}</strong>
+                      <span>{stop.address}</span>
+                    </li>
+                  ))}
+                  {order.locker && <li><strong>{order.locker.name}</strong><span>{t("Final locker destination")}</span></li>}
+                </ol>
+              )}
             </article>
 
             <article className="detail-panel">

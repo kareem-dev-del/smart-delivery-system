@@ -20,4 +20,10 @@ class TrackOrderService {
       },
     );
   }
+
+  Future<Map<String, dynamic>> issuePickupQr(String orderId) {
+    return _client.post<Map<String, dynamic>>(
+      '/api/orders/$orderId/pickup-qr/',
+    );
+  }
 }

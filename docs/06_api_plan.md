@@ -168,6 +168,8 @@ Notes:
 
 - يجب استخدام pagination لاحقًا.
 - لا نعرض المنتجات غير active للعميل.
+- يمكن أن يظهر `pickup_location` باسم الموقع فقط؛ لا ترسل إحداثيات أو عنوان
+  البائع ضمن قائمة المنتجات العامة.
 
 ---
 
@@ -221,6 +223,7 @@ Request:
   "price": "2500.00",
   "stock": 10,
   "size": "small",
+  "pickup_location_id": 2,
   "is_active": true
 }
 ```
@@ -257,6 +260,26 @@ Status codes:
 403 Forbidden
 404 Not Found
 ```
+
+### 4.5 Seller pickup locations
+
+```http
+GET    /api/products/admin/pickup-locations/
+POST   /api/products/admin/pickup-locations/
+PATCH  /api/products/admin/pickup-locations/{id}/
+```
+
+مدير النظام فقط. سجّل اسم البائع أو المتجر والعنوان وإحداثياته، ثم اربط
+المنتجات بالموقع باستخدام `pickup_location_id`. يمكن إيقاف الموقع للمنتجات
+الجديدة دون حذف بيانات الطلبات الموجودة. الإحداثيات درجات عشرية حتى 6 خانات،
+والنطاق latitude بين -90 و90 وlongitude بين -180 و180.
+
+حقل موقع المنتج اختياري للتوافق مع المنتجات القديمة، لكن كل منتج في الطلب
+يحتاج موقعًا ذا إحداثيات حتى يدخل التعيين التلقائي وخطة التوزيع. إذا غاب موقع
+عن أي بند، يعرض مخطط التوزيع `pickup_location_missing`، ويرجع endpoint التعيين
+التلقائي خطأً قابلًا للمعالجة؛ يظل التعيين اليدوي متاحًا. يحفظ إنشاء الطلب
+نسخة من اسم الموقع وعنوانه وإحداثياته في بند الطلب حتى لا تغيّر تعديلات المنتج
+لاحقًا نقاط الاستلام للطلبات السابقة.
 
 ---
 
@@ -959,13 +982,16 @@ POST /api/orders/admin/courier-assignment-plan/
 
 Admin only. `GET` previews matching orders awaiting a courier with eligible
 on-shift couriers reporting a recent location. It maximizes the number of
-assignments first, then minimizes total straight-line distance. The preview
+assignments first, then minimizes estimated straight-line route distance through
+all product seller pickups and onward to the locker. The preview
 does not write to the database. `POST` accepts reviewed `{order_public_id,
 courier_id}` pairs and applies them atomically after rechecking eligibility.
 Each order and courier may appear once. A stale proposal fails as a whole;
-the admin must refresh and review a new preview. Straight-line distance is not
-road distance or an ETA. See `frontend-api-contract.md` for request and
-response examples.
+the admin must refresh and review a new preview. Orders without pickup
+coordinates cannot be automatically assigned. Stop order is optimized exactly
+for up to eight distinct stores and approximated with nearest-next selection for
+larger baskets. Straight-line distance is not road distance or an ETA. See
+`frontend-api-contract.md` for request and response examples.
 
 ---
 

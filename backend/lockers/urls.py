@@ -5,6 +5,11 @@ from .views import (
     LockerStationListAPIView,
     LockerStationRetrieveAPIView,
     LockerPickupScanAPIView,
+    LockerDepositScanAPIView,
+    AdminLockerSimulatorDepositScanAPIView,
+    AdminLockerSimulatorDepositConfirmationAPIView,
+    AdminLockerSimulatorPickupScanAPIView,
+    AdminLockerSimulatorCollectionConfirmationAPIView,
     LockerCollectionConfirmationAPIView,
     LockerReturnScanAPIView,
     LockerReturnConfirmationAPIView,
@@ -28,6 +33,11 @@ urlpatterns = [
     "pickup-scan/",
     LockerPickupScanAPIView.as_view(),
     name="locker-pickup-scan"),
+    path("deposit-scan/", LockerDepositScanAPIView.as_view(), name="locker-deposit-scan"),
+    path("admin/simulator/deposit-scan/", AdminLockerSimulatorDepositScanAPIView.as_view(), name="locker-simulator-deposit-scan"),
+    path("admin/simulator/orders/<uuid:public_id>/confirm-deposit/", AdminLockerSimulatorDepositConfirmationAPIView.as_view(), name="locker-simulator-confirm-deposit"),
+    path("admin/simulator/pickup-scan/", AdminLockerSimulatorPickupScanAPIView.as_view(), name="locker-simulator-pickup-scan"),
+    path("admin/simulator/orders/<uuid:public_id>/confirm-collection/", AdminLockerSimulatorCollectionConfirmationAPIView.as_view(), name="locker-simulator-confirm-collection"),
 
     path(
     "orders/<uuid:public_id>/confirm-collection/",

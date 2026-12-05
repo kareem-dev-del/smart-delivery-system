@@ -3,7 +3,7 @@ from django.db.models.signals import post_delete, post_save, pre_save
 from django.dispatch import receiver
 
 from .cache import invalidate_active_product_list_cache
-from .models import Category, Product
+from .models import Category, PickupLocation, Product
 
 
 def schedule_product_list_cache_invalidation():
@@ -32,6 +32,8 @@ def invalidate_product_list_cache_after_delete(
 
 @receiver(post_save, sender=Category)
 @receiver(post_delete, sender=Category)
+@receiver(post_save, sender=PickupLocation)
+@receiver(post_delete, sender=PickupLocation)
 def invalidate_product_list_cache_after_category_change(
     sender,
     instance,

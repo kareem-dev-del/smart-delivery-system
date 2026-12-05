@@ -575,7 +575,7 @@
 }
 .dashboard-stats-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 0.7rem;
   margin-bottom: 0.8rem;
 }
@@ -1045,7 +1045,7 @@
   .dashboard-quick-link { min-height: 2.5rem; }
 }
 @media (max-width: 1180px) {
-  .dashboard-stats-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .dashboard-stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 900px) {
   .dashboard-welcome { align-items: flex-start; flex-direction: column; }

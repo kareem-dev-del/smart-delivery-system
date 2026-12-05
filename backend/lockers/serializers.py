@@ -219,6 +219,21 @@ class PickupQRScanSerializer(serializers.Serializer):
     )
 
 
+class LockerDepositScanSerializer(serializers.Serializer):
+    token = serializers.CharField(
+        min_length=20,
+        max_length=512,
+        trim_whitespace=True,
+    )
+
+
+class LockerDepositScanResponseSerializer(serializers.Serializer):
+    command = serializers.CharField(read_only=True)
+    drawer_number = serializers.IntegerField(read_only=True)
+    order_public_id = serializers.UUIDField(read_only=True)
+    locker_code = serializers.CharField(read_only=True)
+
+
 class OpenDrawerAuthorizationSerializer(serializers.Serializer):
     command = serializers.CharField(read_only=True)
     drawer_number = serializers.IntegerField(read_only=True)

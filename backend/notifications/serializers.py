@@ -68,6 +68,10 @@ class AdminNotificationSerializer(NotificationSerializer):
         fields = NotificationSerializer.Meta.fields + (
             "recipient",
             "recipient_username",
+            "sms_delivery_status",
+            "sms_delivery_attempts",
+            "sms_sent_at",
+            "sms_delivery_error",
         )
         read_only_fields = fields
 

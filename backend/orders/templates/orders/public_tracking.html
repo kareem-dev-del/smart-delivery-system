@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>تتبّع طلب SmartDrop</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, sans-serif; color: #12243b; background: #f2f5fa; }
+    body { margin: 0; padding: 24px; }
+    main { max-width: 620px; margin: 8vh auto; padding: 28px; background: white; border: 1px solid #dce5f0; border-radius: 20px; box-shadow: 0 12px 32px #12243b0d; }
+    .brand { color: #1764db; font-weight: 800; letter-spacing: .04em; }
+    h1 { margin: 12px 0 8px; font-size: 28px; }
+    .status { display: inline-block; margin: 16px 0; padding: 8px 14px; color: #075d3c; background: #e4f7ed; border-radius: 99px; font-weight: 700; }
+    dl { margin: 8px 0 0; }
+    dl div { padding: 14px 0; border-top: 1px solid #edf1f6; }
+    dt { color: #687990; font-size: 14px; }
+    dd { margin: 5px 0 0; font-weight: 650; line-height: 1.6; overflow-wrap: anywhere; }
+    .hint { color: #687990; font-size: 14px; line-height: 1.7; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="brand">SMARTDROP</div>
+    <h1>تتبّع طلبك</h1>
+    <p>رقم الطلب: <strong>SD{{ order.public_id.hex|slice:":10"|upper }}</strong></p>
+    <span class="status">{{ status_label }}</span>
+    <dl>
+      {% if order.locker_station %}
+      <div><dt>محطة الاستلام</dt><dd>{{ order.locker_station.name }}</dd></div>
+      <div><dt>العنوان</dt><dd>{{ order.locker_station.address }}</dd></div>
+      {% endif %}
+      {% if order.assigned_drawer %}
+      <div><dt>الدرج</dt><dd>{{ order.assigned_drawer.number }}</dd></div>
+      {% endif %}
+      {% if order.delivery_deadline %}
+      <div><dt>آخر موعد للاستلام</dt><dd>{{ order.delivery_deadline|date:"d/m/Y H:i" }}</dd></div>
+      {% endif %}
+    </dl>
+    <p class="hint">للاستلام، افتح تطبيق SmartDrop واعرض رمز QR الخاص بالطلب. لا تشارك رمز QR مع أي شخص.</p>
+  </main>
+</body>
+</html>

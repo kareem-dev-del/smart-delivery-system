@@ -15,6 +15,10 @@ export interface AdminNotification {
   delivery_attempts: number;
   delivered_at: string | null;
   delivery_error: string;
+  sms_delivery_status: string;
+  sms_delivery_attempts: number;
+  sms_sent_at: string | null;
+  sms_delivery_error: string;
   read_at: string | null;
   created_at: string;
 }

@@ -6,6 +6,7 @@ from django.conf import settings
 from .models import Notification
 from .tasks import deliver_notification_email_task
 from .tasks import deliver_notification_push_task
+from .tasks import deliver_notification_sms_task
 
 
 def create_notification(
@@ -46,13 +47,38 @@ def create_notification(
         data=dict(data or {}),
     )
 
-    transaction.on_commit(
-        lambda: deliver_notification_email_task.delay(notification.id)
+    should_email_customer_pickup_ready = bool(
+        order
+        and user.id == order.customer_id
+        and notification_type == Notification.Type.ORDER_READY_FOR_PICKUP
     )
+    if should_email_customer_pickup_ready:
+        transaction.on_commit(
+            lambda: deliver_notification_email_task.delay(notification.id)
+        )
+    else:
+        notification.delivery_status = Notification.DeliveryStatus.SKIPPED
+        notification.delivery_error = (
+            "Email is only sent to the customer when the order is ready for pickup."
+        )
+        notification.save(
+            update_fields=("delivery_status", "delivery_error")
+        )
     if settings.FIREBASE_SERVICE_ACCOUNT_JSON:
         transaction.on_commit(
             lambda: deliver_notification_push_task.delay(notification.id)
         )
+
+    if notification_type == Notification.Type.ORDER_READY_FOR_PICKUP:
+        if settings.SMS_ENABLED:
+            notification.sms_delivery_status = Notification.SmsDeliveryStatus.PENDING
+            notification.save(update_fields=("sms_delivery_status",))
+            transaction.on_commit(
+                lambda: deliver_notification_sms_task.delay(notification.id)
+            )
+        else:
+            notification.sms_delivery_error = "SMS delivery is disabled."
+            notification.save(update_fields=("sms_delivery_error",))
 
     return notification
 

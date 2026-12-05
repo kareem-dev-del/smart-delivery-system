@@ -153,6 +153,14 @@ class OrderItem(models.Model):
         max_length=10,
         choices=Product.Size.choices,
     )
+    pickup_location_name = models.CharField(max_length=255, blank=True, default="")
+    pickup_location_address = models.TextField(blank=True, default="")
+    pickup_location_latitude = models.DecimalField(
+        max_digits=9, decimal_places=6, null=True, blank=True
+    )
+    pickup_location_longitude = models.DecimalField(
+        max_digits=9, decimal_places=6, null=True, blank=True
+    )
 
     unit_price = models.DecimalField(
         max_digits=10,
@@ -184,6 +192,7 @@ class QRToken(models.Model):
     class Purpose(models.TextChoices):
         CUSTOMER_PICKUP = "customer_pickup", "Customer Pickup"
         COURIER_RETURN = "courier_return", "Courier Return"
+        COURIER_DEPOSIT = "courier_deposit", "Courier Deposit"
 
     order = models.ForeignKey(
         Order,

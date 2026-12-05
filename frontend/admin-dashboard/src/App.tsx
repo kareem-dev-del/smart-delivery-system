@@ -15,6 +15,8 @@ import { AuditLogPage } from './pages/AuditLogPage';
 import { ProductsPage } from './pages/ProductsPage';
 import { PeoplePage } from './pages/PeoplePage';
 import { CategoriesPage } from './pages/CategoriesPage';
+import { PickupLocationsPage } from './pages/PickupLocationsPage';
+import { LockerSimulatorPage } from './pages/LockerSimulatorPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { LocaleProvider } from './i18n/LocaleProvider';
 
@@ -40,11 +42,13 @@ function App() {
                 <Route path="/orders" element={<OrdersPage />} />
                 <Route path="/products" element={<ProductsPage />} />
                 <Route path="/categories" element={<CategoriesPage />} />
+                <Route path="/pickup-locations" element={<PickupLocationsPage />} />
                 <Route path="/people" element={<PeoplePage />} />
                 <Route path="/profile" element={<ProfilePage />} />
                 <Route path="/orders/:publicId" element={<OrderDetailsPage />} />
                 <Route path="/lockers" element={<LockersPage />} />
                 <Route path="/devices" element={<DevicesPage />} />
+                <Route path="/locker-simulator" element={<LockerSimulatorPage />} />
                 <Route path="/notifications" element={<NotificationsPage />} />
                 <Route path="/audit-log" element={<AuditLogPage />} />
               </Route>
