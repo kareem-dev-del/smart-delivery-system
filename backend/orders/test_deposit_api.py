@@ -5,6 +5,7 @@ from django.contrib.auth import get_user_model
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase
+from django.utils import timezone
 
 from accounts.models import UserProfile
 from lockers.models import (
@@ -17,7 +18,11 @@ from lockers.models import (
 from products.models import Product
 
 from .models import Order
-from .services import assign_order_to_drawer, create_order
+from .services import (
+    assign_order_to_drawer,
+    create_order,
+    issue_courier_deposit_qr_token,
+)
 
 
 User = get_user_model()
@@ -39,12 +44,18 @@ class OrderDepositAPIViewTests(APITestCase):
             username="locker-maadi-001",
             password="test-password",
         )
+        self.courier = User.objects.create_user(
+            username="courier",
+            password="test-password",
+        )
 
         self.device_user.profile.role = UserProfile.Role.LOCKER_DEVICE
         self.device_user.profile.save(update_fields=("role",))
 
         self.other_device_user.profile.role = UserProfile.Role.LOCKER_DEVICE
         self.other_device_user.profile.save(update_fields=("role",))
+        self.courier.profile.role = UserProfile.Role.COURIER
+        self.courier.profile.save(update_fields=("role",))
 
         self.product = Product.objects.create(
             name="USB Cable",
@@ -101,6 +112,22 @@ class OrderDepositAPIViewTests(APITestCase):
             order_public_id=order.public_id,
             locker_station_id=self.locker.id,
             drawer_id=self.drawer.id,
+        )
+        self.order.assigned_courier = self.courier
+        self.order.courier_picked_up_at = timezone.now()
+        self.order.save(update_fields=("assigned_courier", "courier_picked_up_at"))
+
+    def scan_deposit_qr(self, order=None):
+        order = order or self.order
+        _, raw_token = issue_courier_deposit_qr_token(
+            order_public_id=order.public_id,
+            courier=self.courier,
+        )
+        return self.client.post(
+            reverse("locker-deposit-scan"),
+            {"token": raw_token},
+            format="json",
+            HTTP_IDEMPOTENCY_KEY=str(uuid4()),
         )
 
     def deposit_url(self, public_id=None):
@@ -160,6 +187,8 @@ class OrderDepositAPIViewTests(APITestCase):
 
     def test_correct_device_confirms_package_deposit(self):
         self.client.force_authenticate(user=self.device_user)
+        scan_response = self.scan_deposit_qr()
+        self.assertEqual(scan_response.status_code, status.HTTP_200_OK)
 
         response = self.post_deposit()
 
@@ -207,6 +236,8 @@ class OrderDepositAPIViewTests(APITestCase):
 
     def test_same_idempotency_key_replays_deposit_result(self):
         self.client.force_authenticate(user=self.device_user)
+        scan_response = self.scan_deposit_qr()
+        self.assertEqual(scan_response.status_code, status.HTTP_200_OK)
         idempotency_key = uuid4()
 
         first_response = self.post_deposit(
@@ -237,6 +268,8 @@ class OrderDepositAPIViewTests(APITestCase):
 
     def test_new_key_cannot_repeat_completed_deposit(self):
         self.client.force_authenticate(user=self.device_user)
+        scan_response = self.scan_deposit_qr()
+        self.assertEqual(scan_response.status_code, status.HTTP_200_OK)
 
         first_response = self.post_deposit()
         second_response = self.post_deposit()
@@ -249,6 +282,8 @@ class OrderDepositAPIViewTests(APITestCase):
 
     def test_same_key_cannot_be_reused_for_another_order(self):
         self.client.force_authenticate(user=self.device_user)
+        scan_response = self.scan_deposit_qr()
+        self.assertEqual(scan_response.status_code, status.HTTP_200_OK)
 
         second_drawer = Drawer.objects.create(
             locker_station=self.locker,
@@ -280,3 +315,15 @@ class OrderDepositAPIViewTests(APITestCase):
 
         self.assertEqual(second_order.status, Order.Status.ASSIGNED)
         self.assertEqual(second_drawer.status, Drawer.Status.RESERVED)
+
+    def test_device_cannot_confirm_deposit_before_scanning_courier_qr(self):
+        self.client.force_authenticate(user=self.device_user)
+
+        response = self.post_deposit()
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("token", response.data)
+        self.order.refresh_from_db()
+        self.drawer.refresh_from_db()
+        self.assertEqual(self.order.status, Order.Status.ASSIGNED)
+        self.assertEqual(self.drawer.status, Drawer.Status.RESERVED)
