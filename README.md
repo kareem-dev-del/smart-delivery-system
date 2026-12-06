@@ -2,7 +2,7 @@
 
 SmartDrop is a full-stack delivery and smart-locker project. Customers place orders and choose a locker station, administrators manage products, stations, couriers, and orders, and couriers handle their assigned deliveries from a Flutter app.
 
-> **Project status:** local development is supported with Docker Compose. A public production deployment is not configured yet.
+> **Project status:** the Django API, PostgreSQL, Redis, and Celery worker are deployed on Railway for hosted testing. The admin dashboard and Flutter apps are included in this repository; the screenshots below show the product experience. This is a demo deployment, not a commercial production service.
 
 ## Project highlights
 
@@ -13,6 +13,32 @@ SmartDrop is a full-stack delivery and smart-locker project. Customers place ord
 - Flutter customer and courier mobile experiences.
 - Redis and Celery for background and scheduled work.
 - Docker Compose for the local backend services.
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/smartdrop-admin-dashboard.jpg" alt="SmartDrop admin dashboard with live order and system overview" width="49%">
+  <img src="docs/screenshots/smartdrop-orders-products.jpg" alt="Admin order management and product catalogue" width="49%">
+</p>
+<p align="center"><em>Admin dashboard, order management, and product catalogue.</em></p>
+
+<p align="center">
+  <img src="docs/screenshots/smartdrop-locker-management.jpg" alt="Locker stations, drawer capacity, and device status" width="49%">
+  <img src="docs/screenshots/smartdrop-customer-order-tracking.jpg" alt="Customer order tracking examples" width="49%">
+</p>
+<p align="center"><em>Locker operations and customer order tracking.</em></p>
+
+<p align="center">
+  <img src="docs/screenshots/smartdrop-checkout-location-flow.jpg" alt="Checkout location permission, locker recommendation, and fallback" width="49%">
+  <img src="docs/screenshots/smartdrop-checkout-location-states.jpg" alt="Checkout states when location is unavailable or a locker candidate is returned" width="49%">
+</p>
+<p align="center"><em>Location-aware locker selection, including permission and unavailable-location states.</em></p>
+
+<p align="center">
+  <img src="docs/screenshots/smartdrop-notifications-and-audit-log.jpg" alt="Notification delivery monitoring and administrative audit trail" width="49%">
+  <img src="docs/screenshots/smartdrop-operations-evidence-and-simulator.jpg" alt="Operations assistant evidence and locker simulator" width="49%">
+</p>
+<p align="center"><em>Notification and audit monitoring, read-only operations assistance, and locker simulation.</em></p>
 
 ## Architecture
 
