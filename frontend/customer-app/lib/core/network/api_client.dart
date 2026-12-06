@@ -13,7 +13,10 @@ class ApiClient {
   ApiClient({
     required this.baseUrl,
     http.Client? httpClient,
-    this.timeout = const Duration(seconds: 20),
+    // Railway can occasionally take longer to answer a mobile request. Keep
+    // the client waiting slightly longer while server access logs record the
+    // actual request duration for diagnosis.
+    this.timeout = const Duration(seconds: 30),
     required TokenStorage tokenStorage,
     this.onSessionExpired, // [جديد]
   }) : _httpClient = httpClient ?? http.Client(),
