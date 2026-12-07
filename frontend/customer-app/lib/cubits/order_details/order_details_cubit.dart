@@ -16,9 +16,12 @@ class OrderDetailsCubit extends Cubit<OrderDetailsState> {
       : super(const OrderDetailsState(isLoading: true));
 
   final OrdersController ordersController;
+  bool _isLoadingOrder = false;
 
-  Future<void> loadOrder(String id) async {
-    emit(state.copyWith(isLoading: true, clearError: true));
+  Future<void> loadOrder(String id, {bool silent = false}) async {
+    if (_isLoadingOrder) return;
+    _isLoadingOrder = true;
+    if (!silent) emit(state.copyWith(isLoading: true, clearError: true));
     try {
       final order = await ordersController.fetchOrderById(id);
       if (order == null) {
@@ -31,6 +34,8 @@ class OrderDetailsCubit extends Cubit<OrderDetailsState> {
         isLoading: false,
         error: e.toString().replaceFirst('Exception: ', ''),
       ));
+    } finally {
+      _isLoadingOrder = false;
     }
   }
 

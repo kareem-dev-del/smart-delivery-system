@@ -20,9 +20,11 @@ export function useAutoRefresh(
       if (document.visibilityState !== "visible" || inFlightRef.current) return;
 
       inFlightRef.current = true;
-      void refreshRef.current().finally(() => {
-        inFlightRef.current = false;
-      });
+      void refreshRef.current()
+        .catch(() => {})
+        .finally(() => {
+          inFlightRef.current = false;
+        });
     }, intervalMs);
 
     return () => window.clearInterval(timer);

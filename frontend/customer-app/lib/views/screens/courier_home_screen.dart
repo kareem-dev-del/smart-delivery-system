@@ -25,12 +25,17 @@ class CourierHomeScreen extends StatefulWidget {
   State<CourierHomeScreen> createState() => _CourierHomeScreenState();
 }
 
-class _CourierHomeScreenState extends State<CourierHomeScreen> {
+class _CourierHomeScreenState extends State<CourierHomeScreen>
+    with WidgetsBindingObserver {
   List<CourierOrder> _assignments = const [];
   List<CourierOrder> _returns = const [];
   bool _isOnShift = false;
+  bool _shiftLoaded = false;
+  String? _shiftError;
+  String? _returnsError;
   bool _isLoading = true;
   bool _isUpdatingShift = false;
+  bool _isAppResumed = true;
   String? _error;
   Timer? _refreshTimer;
   Timer? _locationTimer;
@@ -45,17 +50,44 @@ class _CourierHomeScreenState extends State<CourierHomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
     _refreshTimer = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (mounted && !_loadInProgress) _load(silent: true);
+      if (_isAppResumed &&
+          mounted &&
+          (ModalRoute.of(context)?.isCurrent ?? true) &&
+          !_loadInProgress) {
+        _load(silent: true);
+      }
     });
     _locationTimer = Timer.periodic(const Duration(seconds: 90), (_) {
-      if (mounted && _isOnShift) _sendCourierLocation();
+      if (_isAppResumed &&
+          mounted &&
+          (ModalRoute.of(context)?.isCurrent ?? true) &&
+          _isOnShift) {
+        _sendCourierLocation();
+      }
     });
-    _refreshUnreadNotifications();
+    unawaited(_refreshUnreadNotifications());
     _notificationTimer = Timer.periodic(const Duration(seconds: 45), (_) {
-      _refreshUnreadNotifications();
+      if (_isAppResumed &&
+          mounted &&
+          (ModalRoute.of(context)?.isCurrent ?? true)) {
+        unawaited(_refreshUnreadNotifications());
+      }
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isAppResumed = state == AppLifecycleState.resumed;
+    if (_isAppResumed &&
+        mounted &&
+        (ModalRoute.of(context)?.isCurrent ?? true) &&
+        !_loadInProgress) {
+      unawaited(_load(silent: true));
+      unawaited(_refreshUnreadNotifications());
+    }
   }
 
   Future<void> _load({bool silent = false}) async {
@@ -67,41 +99,74 @@ class _CourierHomeScreenState extends State<CourierHomeScreen> {
         _error = null;
       });
     }
-    try {
-      final results = await Future.wait([
-        widget.service.getAssignments(),
-        widget.service.getReturns(),
-        widget.service.getIsOnShift(),
-      ]);
-      if (!mounted) return;
+    Object? assignmentError;
+    await Future.wait<void>([
+      widget.service.getAssignments().then((assignments) {
+        if (mounted) {
+          setState(() {
+            _assignments = assignments;
+            _error = null;
+          });
+        }
+      }).catchError((Object error) {
+        assignmentError = error;
+      }),
+      widget.service.getReturns().then((returns) {
+        if (mounted) {
+          setState(() {
+            _returns = returns;
+            _returnsError = null;
+          });
+        }
+      }).catchError((Object error) {
+        if (mounted) {
+          setState(() => _returnsError =
+              error.toString().replaceFirst('Exception: ', ''));
+        }
+      }),
+      widget.service.getIsOnShift().then((isOnShift) {
+        if (mounted) {
+          setState(() {
+            _isOnShift = isOnShift;
+            _shiftLoaded = true;
+            _shiftError = null;
+          });
+        }
+      }).catchError((Object error) {
+        if (mounted) {
+          setState(() {
+            _shiftLoaded = true;
+            _shiftError = error.toString().replaceFirst('Exception: ', '');
+          });
+        }
+      }),
+    ]);
+    if (mounted) {
       setState(() {
-        _assignments = results[0] as List<CourierOrder>;
-        _returns = results[1] as List<CourierOrder>;
-        _isOnShift = results[2] as bool;
         _isLoading = false;
-        _error = null;
+        if (assignmentError != null && _assignments.isEmpty) {
+          _error = assignmentError.toString().replaceFirst('Exception: ', '');
+        } else if (assignmentError == null) {
+          _error = null;
+        }
       });
       if (_isOnShift &&
           (_lastLocationAttempt == null ||
               DateTime.now().difference(_lastLocationAttempt!) >=
                   const Duration(seconds: 90))) {
-        await _sendCourierLocation();
+        unawaited(_sendCourierLocation());
       }
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        if (_assignments.isEmpty && _returns.isEmpty) {
-          _error = error.toString().replaceFirst('Exception: ', '');
-        }
-        if (!silent) _isLoading = false;
-      });
-    } finally {
-      _loadInProgress = false;
     }
+    if (!mounted) {
+      _loadInProgress = false;
+      return;
+    }
+    _loadInProgress = false;
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _refreshTimer?.cancel();
     _locationTimer?.cancel();
     _notificationTimer?.cancel();
@@ -130,7 +195,11 @@ class _CourierHomeScreenState extends State<CourierHomeScreen> {
     try {
       final nextShift = await widget.service.setShift(!_isOnShift);
       if (!mounted) return;
-      setState(() => _isOnShift = nextShift);
+      setState(() {
+        _isOnShift = nextShift;
+        _shiftLoaded = true;
+        _shiftError = null;
+      });
       if (!nextShift) {
         setState(() {
           _locationError = null;
@@ -435,6 +504,8 @@ class _CourierHomeScreenState extends State<CourierHomeScreen> {
             const SizedBox(height: 18),
             _ShiftPanel(
               isOnShift: _isOnShift,
+              isLoaded: _shiftLoaded,
+              error: _shiftError,
               isUpdating: _isUpdatingShift,
               activeOrderCount: _assignments.length + _returns.length,
               locationError: _locationError,
@@ -442,6 +513,7 @@ class _CourierHomeScreenState extends State<CourierHomeScreen> {
                   _locationPermissionPermanentlyDenied,
               locationUploadInProgress: _locationUploadInProgress,
               onPressed: _changeShift,
+              onRetry: _load,
               onRetryLocation: _retryLocationSharing,
               onOpenLocationSettings: _openLocationSettings,
             ),
@@ -500,11 +572,13 @@ class _CourierHomeScreenState extends State<CourierHomeScreen> {
               ),
               const SizedBox(height: 10),
               if (_returns.isEmpty)
-                const _EmptyPanel(
-                  icon: Icons.assignment_return_outlined,
-                  title: 'No returns assigned',
-                  subtitle: 'Orders requiring return will show up here.',
-                )
+                _returnsError != null
+                    ? _ErrorPanel(message: _returnsError!, onRetry: _load)
+                    : const _EmptyPanel(
+                        icon: Icons.assignment_return_outlined,
+                        title: 'No returns assigned',
+                        subtitle: 'Orders requiring return will show up here.',
+                      )
               else
                 ..._returns.map(
                   (order) => Padding(
@@ -527,23 +601,29 @@ class _CourierHomeScreenState extends State<CourierHomeScreen> {
 class _ShiftPanel extends StatelessWidget {
   const _ShiftPanel({
     required this.isOnShift,
+    required this.isLoaded,
+    required this.error,
     required this.isUpdating,
     required this.activeOrderCount,
     required this.locationError,
     required this.locationPermissionPermanentlyDenied,
     required this.locationUploadInProgress,
     required this.onPressed,
+    required this.onRetry,
     required this.onRetryLocation,
     required this.onOpenLocationSettings,
   });
 
   final bool isOnShift;
+  final bool isLoaded;
+  final String? error;
   final bool isUpdating;
   final int activeOrderCount;
   final String? locationError;
   final bool locationPermissionPermanentlyDenied;
   final bool locationUploadInProgress;
   final VoidCallback onPressed;
+  final VoidCallback onRetry;
   final VoidCallback onRetryLocation;
   final VoidCallback onOpenLocationSettings;
 
@@ -551,6 +631,25 @@ class _ShiftPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final canEndShift = !isOnShift || activeOrderCount == 0;
+    final shiftReady = isLoaded && error == null;
+    final shiftDescription = !isLoaded
+        ? 'Loading your current shift status.'
+        : error != null
+            ? error!
+            : isOnShift
+                ? activeOrderCount == 0
+                    ? 'You can receive delivery assignments.'
+                    : 'You have $activeOrderCount active task${activeOrderCount == 1 ? '' : 's'}. Finish them before ending your shift.'
+                : 'Start your shift when you are ready to receive work.';
+    final shiftButtonLabel = !isLoaded
+        ? 'Checking shift...'
+        : error != null
+            ? 'Retry shift status'
+            : isUpdating
+                ? 'Updating...'
+                : isOnShift
+                    ? 'End shift'
+                    : 'Start shift';
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -566,11 +665,21 @@ class _ShiftPanel extends StatelessWidget {
               Icon(
                 Icons.circle,
                 size: 11,
-                color: isOnShift ? colors.success : colors.mutedForeground,
+                color: !shiftReady
+                    ? colors.mutedForeground
+                    : isOnShift
+                        ? colors.success
+                        : colors.mutedForeground,
               ),
               const SizedBox(width: 8),
               Text(
-                isOnShift ? 'You are on shift' : 'You are off shift',
+                !isLoaded
+                    ? 'Checking your shift...'
+                    : error != null
+                        ? 'Shift status unavailable'
+                        : isOnShift
+                            ? 'You are on shift'
+                            : 'You are off shift',
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(
                   color: colors.foreground,
                   fontWeight: FontWeight.w700,
@@ -580,16 +689,12 @@ class _ShiftPanel extends StatelessWidget {
           ),
           const SizedBox(height: 5),
           Text(
-            isOnShift
-                ? activeOrderCount == 0
-                    ? 'You can receive delivery assignments.'
-                    : 'You have $activeOrderCount active task${activeOrderCount == 1 ? '' : 's'}. Finish them before ending your shift.'
-                : 'Start your shift when you are ready to receive work.',
+            shiftDescription,
             style: Theme.of(
               context,
             ).textTheme.bodySmall?.copyWith(color: colors.mutedForeground),
           ),
-          if (isOnShift) ...[
+          if (shiftReady && isOnShift) ...[
             const SizedBox(height: 6),
             Text(
               'Your location is shared while this app is open during your shift to help match nearby orders. It is cleared when you end your shift.',
@@ -664,19 +769,19 @@ class _ShiftPanel extends StatelessWidget {
           SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
-              onPressed: isUpdating || !canEndShift ? null : onPressed,
+              onPressed: !isLoaded
+                  ? null
+                  : error != null
+                      ? onRetry
+                      : isUpdating || !canEndShift
+                          ? null
+                          : onPressed,
               icon: Icon(
-                isOnShift
+                shiftReady && isOnShift
                     ? Icons.pause_circle_outline
                     : Icons.play_circle_outline,
               ),
-              label: Text(
-                isUpdating
-                    ? 'Updating...'
-                    : isOnShift
-                    ? 'End shift'
-                    : 'Start shift',
-              ),
+              label: Text(shiftButtonLabel),
             ),
           ),
         ],
@@ -1214,6 +1319,7 @@ class _CourierOrderDetailsSheetState extends State<_CourierOrderDetailsSheet> {
                           ? 'Return the package to the assigned station.'
                           : 'Bring the listed items to the assigned station and drawer.',
                   isComplete: false,
+                  isLast: true,
                 ),
               ],
               if (!isReturn && order.status == 'assigned') ...[

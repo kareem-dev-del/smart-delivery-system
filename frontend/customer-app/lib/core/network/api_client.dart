@@ -166,6 +166,7 @@ class ApiClient {
   }) async {
     try {
       final uri = _buildUri(path, queryParameters);
+      final stopwatch = Stopwatch()..start();
 
       final request = http.Request(method, uri)
         ..headers[HttpHeaders.acceptHeader] = 'application/json';
@@ -205,8 +206,12 @@ class ApiClient {
       try {
         streamedResponse = await _httpClient.send(request).timeout(timeout);
       } on TimeoutException catch (error) {
+        stopwatch.stop();
         if (kDebugMode) {
-          debugPrint('API response timeout: ${request.method} ${uri.path}: $error');
+          debugPrint(
+            'API response timeout: ${request.method} ${uri.path} '
+            'client=${stopwatch.elapsedMilliseconds}ms: $error',
+          );
         }
         rethrow;
       }
@@ -214,9 +219,15 @@ class ApiClient {
         streamedResponse,
       ).timeout(timeout);
       final rawBody = response.body;
+      stopwatch.stop();
 
       if (kDebugMode) {
-        debugPrint('API response: $method ${uri.path} ${response.statusCode}');
+        final serverTiming = response.headers['server-timing'];
+        debugPrint(
+          'API response: $method ${uri.path} ${response.statusCode} '
+          'client=${stopwatch.elapsedMilliseconds}ms'
+          '${serverTiming == null ? '' : ' server=$serverTiming'}',
+        );
       }
 
       // [تعديل] — لو الـ401 راجع لطلب أصلاً ماكانش معاه token (يعني اليوزر
@@ -333,6 +344,13 @@ class ApiClient {
 
       if (response.statusCode < HttpStatus.ok ||
           response.statusCode >= HttpStatus.multipleChoices) {
+        if (response.statusCode != HttpStatus.unauthorized &&
+            response.statusCode != HttpStatus.badRequest) {
+          throw ApiException(
+            statusCode: response.statusCode,
+            message: 'Session refresh is temporarily unavailable.',
+          );
+        }
         return false;
       }
       if (rawBody.trim().isEmpty) return false;
@@ -349,8 +367,26 @@ class ApiClient {
         refreshToken: newRefreshToken is String ? newRefreshToken : null,
       );
       return true;
-    } catch (_) {
-      return false;
+    } on TimeoutException catch (error) {
+      throw ApiException(
+        message: 'The server took too long to refresh your session.',
+        cause: error,
+      );
+    } on SocketException catch (error) {
+      throw ApiException(
+        message: 'Could not connect to refresh your session.',
+        cause: error,
+      );
+    } on http.ClientException catch (error) {
+      throw ApiException(
+        message: 'Could not complete the session refresh request.',
+        cause: error,
+      );
+    } on FormatException catch (error) {
+      throw ApiException(
+        message: 'The session server returned invalid data.',
+        cause: error,
+      );
     }
   }
 

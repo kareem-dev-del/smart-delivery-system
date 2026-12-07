@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:shopease_mobile/core/dependency_injection/di.dart';
@@ -12,8 +13,9 @@ Future<void> main() async {
       options: DefaultFirebaseOptions.currentPlatform,
     );
     AppBlocProviders.pushNotificationService.initialize();
-  } catch (_) {
-    // Firebase project config is supplied when the app is connected in Firebase.
+  } catch (error) {
+    // The app remains usable without push while configuration is unavailable.
+    if (kDebugMode) debugPrint('Firebase initialization failed: $error');
   }
   runApp(const ShopEaseApp());
 }

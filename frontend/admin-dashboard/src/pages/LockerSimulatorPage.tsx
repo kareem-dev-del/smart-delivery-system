@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { AlertTriangle, Camera, CheckCircle2, DoorOpen, LockKeyhole, QrCode, X } from "lucide-react";
-import { BrowserQRCodeReader } from "@zxing/browser";
 
 import { useAuth } from "../auth/AuthProvider";
 import { useLocale } from "../i18n/LocaleProvider";
@@ -39,6 +38,7 @@ export function LockerSimulatorPage() {
     const initialize = async () => {
       try {
         if (!videoRef.current) throw new Error("Camera preview could not be started.");
+        const { BrowserQRCodeReader } = await import("@zxing/browser");
         const reader = new BrowserQRCodeReader();
         const controls = await reader.decodeFromVideoDevice(undefined, videoRef.current, (result) => {
           const value = result?.getText().trim();

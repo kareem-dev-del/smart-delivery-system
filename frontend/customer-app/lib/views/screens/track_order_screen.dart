@@ -37,15 +37,20 @@ class _TrackOrderView extends StatefulWidget {
   State<_TrackOrderView> createState() => _TrackOrderViewState();
 }
 
-class _TrackOrderViewState extends State<_TrackOrderView> {
+class _TrackOrderViewState extends State<_TrackOrderView>
+    with WidgetsBindingObserver {
   Timer? _refreshTimer;
   bool _isIssuingPickupQr = false;
+  bool _isAppResumed = true;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _refreshTimer = Timer.periodic(const Duration(seconds: 15), (_) {
-      if (mounted) {
+      if (_isAppResumed &&
+          mounted &&
+          (ModalRoute.of(context)?.isCurrent ?? true)) {
         unawaited(
           context.read<TrackOrderCubit>().loadTracking(
             widget.orderId,
@@ -57,8 +62,24 @@ class _TrackOrderViewState extends State<_TrackOrderView> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isAppResumed = state == AppLifecycleState.resumed;
+    if (_isAppResumed &&
+        mounted &&
+        (ModalRoute.of(context)?.isCurrent ?? true)) {
+      unawaited(
+        context.read<TrackOrderCubit>().loadTracking(
+          widget.orderId,
+          silent: true,
+        ),
+      );
+    }
+  }
+
+  @override
   void dispose() {
     _refreshTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
