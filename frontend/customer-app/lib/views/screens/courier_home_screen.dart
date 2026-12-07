@@ -184,6 +184,13 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
     }
   }
 
+  Future<void> _openNotifications() async {
+    await Navigator.of(
+      context,
+    ).pushNamed(AppRoutes.notifications, arguments: true);
+    if (mounted) await _refreshUnreadNotifications();
+  }
+
   Future<void> _changeShift() async {
     if (_isOnShift && (_assignments.isNotEmpty || _returns.isNotEmpty)) {
       _showMessage(
@@ -453,10 +460,7 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
         actions: [
           IconButton(
             tooltip: 'Notifications',
-            onPressed:
-                () => Navigator.of(
-                  context,
-                ).pushNamed(AppRoutes.notifications, arguments: true),
+            onPressed: _openNotifications,
             icon:
                 _unreadNotificationCount == 0
                     ? const Icon(Icons.notifications_outlined)

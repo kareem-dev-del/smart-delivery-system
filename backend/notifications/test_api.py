@@ -99,6 +99,7 @@ class NotificationAPIViewTests(APITestCase):
         )
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response["Cache-Control"], "no-store")
         self.assertEqual(response.data["count"], 1)
         self.assertEqual(
             response.data["results"][0]["id"],
@@ -171,6 +172,24 @@ class NotificationAPIViewTests(APITestCase):
                 platform=PushDevice.Platform.ANDROID,
             ).exists()
         )
+
+    def test_existing_push_token_can_be_registered_for_current_user(self):
+        token = "existing-fcm-device-token"
+        PushDevice.objects.create(
+            user=self.other_customer,
+            token=token,
+            platform=PushDevice.Platform.ANDROID,
+        )
+        self.client.force_authenticate(user=self.customer)
+
+        response = self.client.post(
+            reverse("push-device"),
+            {"token": token, "platform": "android"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(PushDevice.objects.get(token=token).user_id, self.customer.id)
 
     def test_invalid_push_device_platform_returns_400_and_logs_safe_reason(self):
         self.client.force_authenticate(user=self.customer)

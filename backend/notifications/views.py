@@ -53,6 +53,11 @@ class NotificationListAPIView(generics.ListAPIView):
 
         return queryset
 
+    def list(self, request, *args, **kwargs):
+        response = super().list(request, *args, **kwargs)
+        response["Cache-Control"] = "no-store"
+        return response
+
 
 
 class AdminNotificationListAPIView(generics.ListAPIView):

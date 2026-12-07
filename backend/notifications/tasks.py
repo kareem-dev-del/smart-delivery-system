@@ -339,6 +339,11 @@ def deliver_notification_push_task(self, notification_id):
         PushDevice.objects.filter(user=notification.user).values_list("id", "token")
     )
     if not tokens:
+        logger.info(
+            "Skipping FCM delivery for notification %s: user %s has no registered devices.",
+            notification_id,
+            notification.user_id,
+        )
         return False
 
     data = {str(key): str(value) for key, value in notification.data.items()}
@@ -353,6 +358,7 @@ def deliver_notification_push_task(self, notification_id):
         data["order_public_id"] = str(notification.order.public_id)
 
     stale_device_ids = []
+    sent_count = 0
     for device_id, token in tokens:
         try:
             messaging.send(
@@ -372,6 +378,7 @@ def deliver_notification_push_task(self, notification_id):
                 ),
                 app=app,
             )
+            sent_count += 1
         except messaging.UnregisteredError:
             stale_device_ids.append(device_id)
         except Exception:
@@ -379,7 +386,13 @@ def deliver_notification_push_task(self, notification_id):
 
     if stale_device_ids:
         PushDevice.objects.filter(id__in=stale_device_ids).delete()
-    return True
+    logger.info(
+        "FCM delivery for notification %s accepted by %s of %s device(s).",
+        notification_id,
+        sent_count,
+        len(tokens),
+    )
+    return sent_count > 0
 
 
 @shared_task(bind=True)
