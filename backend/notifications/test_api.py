@@ -4,7 +4,7 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from .models import Notification
+from .models import Notification, PushDevice
 
 
 User = get_user_model()
@@ -152,3 +152,37 @@ class NotificationAPIViewTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["updated_count"], 2)
+
+    def test_authenticated_user_can_register_android_push_device(self):
+        self.client.force_authenticate(user=self.customer)
+
+        response = self.client.post(
+            reverse("push-device"),
+            {"token": "test-fcm-device-token", "platform": "android"},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["platform"], "android")
+        self.assertTrue(
+            PushDevice.objects.filter(
+                user=self.customer,
+                token="test-fcm-device-token",
+                platform=PushDevice.Platform.ANDROID,
+            ).exists()
+        )
+
+    def test_invalid_push_device_platform_returns_400_and_logs_safe_reason(self):
+        self.client.force_authenticate(user=self.customer)
+        device_token = "do-not-log-this-device-token"
+
+        with self.assertLogs("notifications.views", level="WARNING") as captured:
+            response = self.client.post(
+                reverse("push-device"),
+                {"token": device_token, "platform": "unknown"},
+                format="json",
+            )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertNotIn(device_token, " ".join(captured.output))
+        self.assertIn("Push-device registration rejected", captured.output[0])

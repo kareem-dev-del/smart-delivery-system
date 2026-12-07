@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -33,10 +35,59 @@ class OrderDetailsScreen extends StatelessWidget {
   }
 }
 
-class _OrderDetailsView extends StatelessWidget {
+class _OrderDetailsView extends StatefulWidget {
   const _OrderDetailsView({required this.orderId});
 
   final String orderId;
+
+  @override
+  State<_OrderDetailsView> createState() => _OrderDetailsViewState();
+}
+
+class _OrderDetailsViewState extends State<_OrderDetailsView>
+    with WidgetsBindingObserver {
+  Timer? _refreshTimer;
+  bool _isAppResumed = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refreshTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (_isAppResumed &&
+          mounted &&
+          (ModalRoute.of(context)?.isCurrent ?? true)) {
+        unawaited(
+          context.read<OrderDetailsCubit>().loadOrder(
+                widget.orderId,
+                silent: true,
+              ),
+        );
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isAppResumed = state == AppLifecycleState.resumed;
+    if (_isAppResumed &&
+        mounted &&
+        (ModalRoute.of(context)?.isCurrent ?? true)) {
+      unawaited(
+        context.read<OrderDetailsCubit>().loadOrder(
+              widget.orderId,
+              silent: true,
+            ),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -63,7 +114,8 @@ class _OrderDetailsView extends StatelessWidget {
     if (state.error != null && state.order == null) {
       return ErrorState(
         message: state.error!,
-        onRetry: () => context.read<OrderDetailsCubit>().loadOrder(orderId),
+        onRetry: () =>
+            context.read<OrderDetailsCubit>().loadOrder(widget.orderId),
       );
     }
 

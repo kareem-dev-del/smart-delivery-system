@@ -1,4 +1,4 @@
-import { API_BASE_URL } from "../api/client";
+import { API_BASE_URL, apiRequest } from "../api/client";
 import type { AuthTokens, LoginResponse, User } from "./types";
 
 const env = import.meta.env;
@@ -75,12 +75,14 @@ export async function postLogin(
   });
 }
 
-export async function getCurrentUser(accessToken: string): Promise<User> {
-  const user = await request<unknown>(CURRENT_USER_PATH, {
+export async function getCurrentUser(
+  accessToken: string,
+  options: { useStoredSession?: boolean; refreshSession?: boolean } = {},
+): Promise<User> {
+  const user = await apiRequest<unknown>(CURRENT_USER_PATH, {
+    accessToken,
     method: "GET",
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-    },
+    ...options,
   });
 
   if (!isUser(user)) {

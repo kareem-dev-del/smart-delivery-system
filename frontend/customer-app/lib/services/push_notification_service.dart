@@ -3,13 +3,18 @@ import 'dart:io';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shopease_mobile/core/network/api_client.dart';
 
 class PushNotificationService {
   PushNotificationService({required ApiClient client}) : _client = client;
 
   final ApiClient _client;
+  static const _nativeNotifications = MethodChannel(
+    'smartdrop/local_notifications',
+  );
   StreamSubscription<String>? _tokenSubscription;
   StreamSubscription<RemoteMessage>? _foregroundSubscription;
 
@@ -59,8 +64,22 @@ class PushNotificationService {
     final title = message.notification?.title ?? 'SmartDrop order update';
     final body =
         message.notification?.body ?? 'Open the app to view the update.';
+    if (Platform.isAndroid) {
+      try {
+        await _nativeNotifications.invokeMethod<void>('show', {
+          'id': int.tryParse(message.data['notification_id'] ?? '') ??
+              message.hashCode,
+          'title': title,
+          'body': body,
+        });
+      } catch (error) {
+        if (kDebugMode) {
+          debugPrint('Could not show Android push notification: $error');
+        }
+      }
+    }
     final context = GlobalKeyHolder.messengerKey.currentContext;
-    if (context == null) return;
+    if (context == null || !context.mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -77,8 +96,9 @@ class PushNotificationService {
         '/api/notifications/devices/',
         body: {'token': token, 'platform': Platform.isIOS ? 'ios' : 'android'},
       );
-    } catch (_) {
+    } catch (error) {
       // The app inbox remains available if device registration is offline.
+      if (kDebugMode) debugPrint('Push device registration failed: $error');
     }
   }
 }

@@ -1,5 +1,7 @@
+import logging
+
 from rest_framework import generics, status
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -23,6 +25,8 @@ from .services import (
 )
 from drf_spectacular.utils import extend_schema
 from django.db import transaction
+
+logger = logging.getLogger(__name__)
 
 
 class NotificationListAPIView(generics.ListAPIView):
@@ -146,7 +150,13 @@ class PushDeviceAPIView(APIView):
     @transaction.atomic
     def post(self, request):
         serializer = PushDeviceSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
+        if not serializer.is_valid():
+            logger.warning(
+                "Push-device registration rejected for user_id=%s: %s",
+                request.user.pk,
+                serializer.errors,
+            )
+            raise ValidationError(serializer.errors)
         device, _ = PushDevice.objects.update_or_create(
             token=serializer.validated_data["token"],
             defaults={
