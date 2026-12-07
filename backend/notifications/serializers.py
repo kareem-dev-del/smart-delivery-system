@@ -39,6 +39,10 @@ class NotificationListFilterSerializer(serializers.Serializer):
 
 
 class PushDeviceSerializer(serializers.ModelSerializer):
+    # Registration upserts by token; inferred uniqueness validation rejected
+    # existing device tokens before update_or_create could refresh ownership.
+    token = serializers.CharField(max_length=512, trim_whitespace=True)
+
     class Meta:
         model = PushDevice
         fields = ("token", "platform")

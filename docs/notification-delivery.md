@@ -15,6 +15,10 @@ The local default uses Django's console email backend, which prints messages in 
 
 Set the SMTP variables on both the Railway API and Celery Worker services. Keep SMTP credentials out of source control. Restart/redeploy those services after changing these settings. Delivery status `sent` means the SMTP server accepted the email; it does not guarantee delivery to the recipient's inbox.
 
+## Push notification configuration
+
+Set `FIREBASE_SERVICE_ACCOUNT_JSON` on both the Railway API and Celery Worker services. The mobile app must be built with the matching Firebase Android configuration, and the courier must allow SmartDrop notifications in Android settings. A successful `POST /api/notifications/devices/` should return HTTP 200; repeated registration of the same FCM token is supported and moves the token to the currently authenticated account. The Worker logs whether a push was accepted by at least one registered device. A foreground app displays an in-app alert; Android displays the FCM notification when the app is backgrounded or closed.
+
 ## Pickup-ready SMS
 
 The SMS includes a short order reference, locker station and address, pickup deadline, a signed public tracking link, and a reminder to show the pickup QR in the app. It never includes the pickup QR token. The public page only exposes order status and locker pickup details; its signed URL expires after seven days by default.

@@ -342,7 +342,9 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                                 content: Text('${product.name} added to cart.'),
                                 action: SnackBarAction(
                                   label: 'View Cart',
-                                  onPressed: () => Navigator.of(context).pop(),
+                                  onPressed: () => Navigator.of(
+                                    context,
+                                  ).pushNamed(AppRoutes.cart),
                                 ),
                               ),
                             );
