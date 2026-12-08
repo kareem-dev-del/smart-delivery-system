@@ -109,8 +109,22 @@ class AppRouter {
 
       case AppRoutes.cart:
         return MaterialPageRoute(
-          builder:
-              (_) => CartScreen(onContinueShopping: () {}, onCheckout: () {}),
+          builder: (context) => CartScreen(
+            onContinueShopping: () {
+              final navigator = Navigator.of(context);
+              if (navigator.canPop()) {
+                navigator.pop();
+              } else {
+                navigator.pushNamedAndRemoveUntil(
+                  AppRoutes.home,
+                  (_) => false,
+                );
+              }
+            },
+            onCheckout: () => Navigator.of(context).pushNamed(
+              AppRoutes.checkout,
+            ),
+          ),
         );
 
       case AppRoutes.editProfile:

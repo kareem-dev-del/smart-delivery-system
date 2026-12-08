@@ -3,6 +3,7 @@ import logging
 import os
 import base64
 import re
+from datetime import timedelta
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, quote
 from urllib.request import Request, urlopen
@@ -15,10 +16,17 @@ from django.db import transaction
 from django.template.loader import render_to_string
 from django.utils import timezone
 
-from .models import Notification
-from .models import PushDevice
+from .models import Notification, NotificationOutbox, PushDevice
 
 logger = logging.getLogger(__name__)
+
+OUTBOX_BATCH_SIZE = 100
+OUTBOX_MAX_ATTEMPTS = 5
+OUTBOX_STALE_AFTER = timedelta(minutes=5)
+
+
+def _outbox_retry_delay(attempts):
+    return timedelta(seconds=min(15 * (2 ** max(attempts - 1, 0)), 900))
 
 PUBLIC_TRACKING_SALT = "smartdrop.public-order-tracking.v1"
 
@@ -327,12 +335,15 @@ def deliver_notification_push_task(self, notification_id):
             id=notification_id
         )
     except Notification.DoesNotExist:
-        return False
+        return {"delivered": False, "error": "Notification does not exist."}
 
     firebase = _firebase_messaging()
     if firebase is None:
         logger.info("Skipping FCM delivery; Firebase service account is not configured.")
-        return False
+        return {
+            "delivered": False,
+            "error": "FIREBASE_SERVICE_ACCOUNT_JSON is not configured on the worker.",
+        }
 
     messaging, app = firebase
     tokens = list(
@@ -344,7 +355,7 @@ def deliver_notification_push_task(self, notification_id):
             notification_id,
             notification.user_id,
         )
-        return False
+        return {"delivered": False, "error": "No push device is registered for the recipient."}
 
     data = {str(key): str(value) for key, value in notification.data.items()}
     data.update(
@@ -359,6 +370,7 @@ def deliver_notification_push_task(self, notification_id):
 
     stale_device_ids = []
     sent_count = 0
+    failure_reasons = []
     for device_id, token in tokens:
         try:
             messaging.send(
@@ -381,7 +393,8 @@ def deliver_notification_push_task(self, notification_id):
             sent_count += 1
         except messaging.UnregisteredError:
             stale_device_ids.append(device_id)
-        except Exception:
+        except Exception as error:
+            failure_reasons.append(str(error)[:300])
             logger.exception("FCM delivery failed for notification %s", notification_id)
 
     if stale_device_ids:
@@ -392,7 +405,10 @@ def deliver_notification_push_task(self, notification_id):
         sent_count,
         len(tokens),
     )
-    return sent_count > 0
+    return {
+        "delivered": sent_count > 0,
+        "error": "; ".join(failure_reasons[:3]),
+    }
 
 
 @shared_task(bind=True)
@@ -454,3 +470,183 @@ def deliver_notification_sms_task(self, notification_id):
         "sms_delivery_status", "sms_delivery_attempts", "sms_sent_at", "sms_delivery_error"
     ))
     return True
+
+
+@shared_task(bind=True)
+def dispatch_notification_outbox_task(self):
+    """Queue due outbox entries and recover entries abandoned by a worker."""
+    now = timezone.now()
+    stale_before = now - OUTBOX_STALE_AFTER
+    NotificationOutbox.objects.filter(
+        status=NotificationOutbox.Status.QUEUED,
+        queued_at__lt=stale_before,
+    ).update(
+        status=NotificationOutbox.Status.PENDING,
+        queued_at=None,
+        available_at=now,
+        last_error="Recovered an outbox entry that was queued but not processed.",
+    )
+    NotificationOutbox.objects.filter(
+        status=NotificationOutbox.Status.PROCESSING,
+        started_at__lt=stale_before,
+    ).update(
+        status=NotificationOutbox.Status.PENDING,
+        started_at=None,
+        available_at=now,
+        last_error="Recovered an outbox entry left processing by a stopped worker.",
+    )
+
+    with transaction.atomic():
+        events = list(
+            NotificationOutbox.objects.select_for_update(skip_locked=True)
+            .filter(
+                status=NotificationOutbox.Status.PENDING,
+                available_at__lte=now,
+            )
+            .order_by("available_at", "id")[:OUTBOX_BATCH_SIZE]
+        )
+        for event in events:
+            event.status = NotificationOutbox.Status.QUEUED
+            event.queued_at = now
+            event.save(update_fields=("status", "queued_at", "updated_at"))
+
+    for event in events:
+        try:
+            process_notification_outbox_event_task.delay(event.id)
+        except Exception as error:
+            logger.exception("Could not queue notification outbox event %s", event.id)
+            NotificationOutbox.objects.filter(
+                pk=event.id,
+                status=NotificationOutbox.Status.QUEUED,
+            ).update(
+                status=NotificationOutbox.Status.PENDING,
+                queued_at=None,
+                available_at=now + timedelta(seconds=15),
+                last_error=str(error)[:2000],
+            )
+
+    if events:
+        logger.info("Queued %s notification outbox event(s).", len(events))
+    return len(events)
+
+
+@shared_task(bind=True)
+def process_notification_outbox_event_task(self, event_id):
+    """Deliver one notification channel and persist its retry/terminal state."""
+    with transaction.atomic():
+        try:
+            event = (
+                NotificationOutbox.objects.select_for_update()
+                .select_related("notification")
+                .get(pk=event_id)
+            )
+        except NotificationOutbox.DoesNotExist:
+            return False
+
+        if event.status != NotificationOutbox.Status.QUEUED:
+            return event.status == NotificationOutbox.Status.SENT
+
+        event.status = NotificationOutbox.Status.PROCESSING
+        event.attempts += 1
+        event.started_at = timezone.now()
+        event.save(update_fields=("status", "attempts", "started_at", "updated_at"))
+        notification_id = event.notification_id
+        channel = event.channel
+
+    try:
+        if channel == NotificationOutbox.Channel.EMAIL:
+            delivered = deliver_notification_email_task.run(notification_id)
+            notification = Notification.objects.get(pk=notification_id)
+            if not delivered:
+                if notification.delivery_status == Notification.DeliveryStatus.SKIPPED:
+                    _finish_notification_outbox_event(
+                        event_id=event_id,
+                        status=NotificationOutbox.Status.SKIPPED,
+                        error=notification.delivery_error,
+                    )
+                    return False
+                raise RuntimeError(
+                    notification.delivery_error or "Email delivery was not accepted."
+                )
+        elif channel == NotificationOutbox.Channel.PUSH:
+            push_result = deliver_notification_push_task.run(notification_id)
+            delivered = (
+                push_result.get("delivered", False)
+                if isinstance(push_result, dict)
+                else bool(push_result)
+            )
+            if not delivered:
+                raise RuntimeError(
+                    (
+                        push_result.get("error")
+                        if isinstance(push_result, dict)
+                        else "FCM did not accept delivery for any registered device."
+                    )
+                    or "FCM did not accept delivery for any registered device."
+                )
+        else:
+            raise RuntimeError(f"Unsupported notification channel: {channel}")
+    except Exception as error:
+        logger.exception(
+            "Notification outbox event %s failed on attempt %s.",
+            event_id,
+            event.attempts,
+        )
+        _retry_or_fail_notification_outbox_event(event_id, error)
+        return False
+
+    _finish_notification_outbox_event(
+        event_id=event_id,
+        status=NotificationOutbox.Status.SENT,
+    )
+    return True
+
+
+def _finish_notification_outbox_event(*, event_id, status, error=""):
+    NotificationOutbox.objects.filter(pk=event_id).update(
+        status=status,
+        processed_at=timezone.now(),
+        started_at=None,
+        queued_at=None,
+        last_error=error[:2000],
+        updated_at=timezone.now(),
+    )
+    logger.info(
+        "Notification outbox event %s finished with status %s.",
+        event_id,
+        status,
+    )
+
+
+def _retry_or_fail_notification_outbox_event(event_id, error):
+    now = timezone.now()
+    try:
+        event = NotificationOutbox.objects.get(pk=event_id)
+    except NotificationOutbox.DoesNotExist:
+        return
+
+    if event.attempts >= OUTBOX_MAX_ATTEMPTS:
+        status = NotificationOutbox.Status.FAILED
+        available_at = now
+        processed_at = now
+    else:
+        status = NotificationOutbox.Status.PENDING
+        available_at = now + _outbox_retry_delay(event.attempts)
+        processed_at = None
+
+    NotificationOutbox.objects.filter(pk=event_id).update(
+        status=status,
+        available_at=available_at,
+        queued_at=None,
+        started_at=None,
+        processed_at=processed_at,
+        last_error=str(error)[:2000],
+        updated_at=now,
+    )
+    logger.warning(
+        "Notification outbox event %s set to %s after attempt %s: %s",
+        event_id,
+        status,
+        event.attempts,
+        error,
+    )

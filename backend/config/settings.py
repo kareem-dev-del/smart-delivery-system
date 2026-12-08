@@ -208,11 +208,18 @@ CELERY_TASK_IGNORE_RESULT = True
 CELERY_ORDER_EXPIRATION_INTERVAL_SECONDS = int(
     os.getenv("CELERY_ORDER_EXPIRATION_INTERVAL_SECONDS", "300")
 )
+CELERY_NOTIFICATION_OUTBOX_INTERVAL_SECONDS = int(
+    os.getenv("CELERY_NOTIFICATION_OUTBOX_INTERVAL_SECONDS", "30")
+)
 
 CELERY_BEAT_SCHEDULE = {
     "expire-overdue-orders": {
         "task": "orders.tasks.expire_overdue_orders_task",
         "schedule": CELERY_ORDER_EXPIRATION_INTERVAL_SECONDS,
+    },
+    "dispatch-notification-outbox": {
+        "task": "notifications.tasks.dispatch_notification_outbox_task",
+        "schedule": CELERY_NOTIFICATION_OUTBOX_INTERVAL_SECONDS,
     },
 }
 
