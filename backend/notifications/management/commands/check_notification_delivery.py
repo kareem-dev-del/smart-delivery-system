@@ -13,14 +13,14 @@ from notifications.models import NotificationOutbox, PushDevice
 class Command(BaseCommand):
     help = (
         "Check notification email/push configuration, outbox backlog, and "
-        "optionally probe SMTP and Redis connections without sending messages."
+        "optionally probe the configured email provider and Redis without sending messages."
     )
 
     def add_arguments(self, parser):
         parser.add_argument(
             "--probe-connections",
             action="store_true",
-            help="Open and close SMTP and Redis connections to verify reachability.",
+            help="Probe the configured email provider and Redis without sending messages.",
         )
 
     def handle(self, *args, **options):
@@ -31,7 +31,10 @@ class Command(BaseCommand):
         self._report_outbox(checks)
 
         if options["probe_connections"]:
-            self._probe_smtp(checks)
+            if settings.EMAIL_BACKEND == "notifications.email_backends.BrevoEmailBackend":
+                self._probe_brevo_api(checks)
+            else:
+                self._probe_smtp(checks)
             self._probe_redis(checks)
             self._probe_celery_worker(checks)
 
@@ -71,6 +74,26 @@ class Command(BaseCommand):
 
     def _check_email(self, checks):
         backend_is_smtp = settings.EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend"
+        backend_is_brevo_api = settings.EMAIL_BACKEND == "notifications.email_backends.BrevoEmailBackend"
+        if backend_is_brevo_api:
+            sender_is_public = ".local" not in settings.DEFAULT_FROM_EMAIL.lower()
+            complete = bool(
+                settings.BREVO_API_KEY
+                and settings.DEFAULT_FROM_EMAIL
+                and sender_is_public
+            )
+            if complete:
+                detail = "Brevo HTTPS API configured; API key is not displayed"
+            else:
+                missing = []
+                if not settings.BREVO_API_KEY:
+                    missing.append("BREVO_API_KEY")
+                if not settings.DEFAULT_FROM_EMAIL or not sender_is_public:
+                    missing.append("verified public DEFAULT_FROM_EMAIL")
+                detail = "missing: " + ", ".join(missing)
+            checks.append(("Brevo API configuration", complete, detail))
+            return
+
         complete = all(
             (
                 settings.EMAIL_HOST,
@@ -201,6 +224,16 @@ class Command(BaseCommand):
             checks.append(("SMTP connection probe", False, str(error)[:500]))
         else:
             checks.append(("SMTP connection probe", True, "SMTP connection opened and closed; no email was sent"))
+
+    def _probe_brevo_api(self, checks):
+        try:
+            from notifications.email_backends import BrevoEmailBackend
+
+            BrevoEmailBackend().check_connection()
+        except Exception as error:
+            checks.append(("Brevo API probe", False, str(error)[:500]))
+        else:
+            checks.append(("Brevo API probe", True, "HTTPS API and credentials verified; no email was sent"))
 
     def _probe_redis(self, checks):
         try:

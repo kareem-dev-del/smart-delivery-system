@@ -10,7 +10,14 @@ Celery Beat must run for scheduled dispatch and recovery. The local Compose setu
 
 ## Email configuration
 
-The local default uses Django's console email backend, which prints messages in the backend logs and does not send them to customers. To send real email, configure a Brevo account and verified sender, then put its SMTP credentials in your private `backend/.env` or in the hosting provider's secret variables:
+The local default uses Django's console email backend, which prints messages in the backend logs and does not send them to customers. Configure a Brevo account and verified sender, then choose one delivery method. For Railway, the Brevo HTTPS API works over port 443 and avoids SMTP egress restrictions:
+
+- `EMAIL_BACKEND=notifications.email_backends.BrevoEmailBackend`
+- `BREVO_API_KEY` to a Brevo API key (not an SMTP key)
+- `DEFAULT_FROM_EMAIL` to the sender address verified in Brevo
+- `BREVO_API_TIMEOUT=10` (optional; seconds)
+
+Alternatively, use Brevo SMTP where outbound SMTP is permitted:
 
 - `EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend`
 - `EMAIL_HOST=smtp-relay.brevo.com`, `EMAIL_PORT=587`, and `EMAIL_USE_TLS=True`
@@ -19,7 +26,7 @@ The local default uses Django's console email backend, which prints messages in 
 - `DEFAULT_FROM_EMAIL` to the sender address verified in Brevo
 - `SMARTDROP_PUBLIC_BASE_URL` to the app's public HTTPS origin to include the tracking link
 
-Set the SMTP variables on both the Railway API and Celery Worker services. Keep SMTP credentials out of source control. Restart/redeploy those services after changing these settings. Delivery status `sent` means the SMTP server accepted the email; it does not guarantee delivery to the recipient's inbox.
+Set the selected backend and its secrets on both the Railway API and Celery Worker services. Keep credentials out of source control. Restart/redeploy those services after changing these settings. Run `python manage.py check_notification_delivery --probe-connections` in the Worker console to verify provider configuration without sending an email. For the API backend, this validates the API key against Brevo's account endpoint; for SMTP, it opens and closes an SMTP connection. Delivery status `sent` means the provider accepted the email; it does not guarantee delivery to the recipient's inbox.
 
 ## Push notification configuration
 
