@@ -95,8 +95,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     if (widget.courierMode) {
       _showMessage(
         notification.notificationType == 'courier_assignment_changed'
-            ? 'This order was reassigned. Refresh your Courier hub to update your tasks.'
-            : 'Check the Courier hub for your assigned task.',
+            ? 'تم نقل الطلب إلى مندوب آخر. افتح صفحة المندوب لتحديث المهام.'
+            : 'افتح صفحة المندوب لمراجعة الطلب المعيّن لك.',
       );
       return;
     }
@@ -117,7 +117,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          widget.courierMode ? 'Courier notifications' : 'Notifications',
+          widget.courierMode ? 'إشعارات المندوب' : 'Notifications',
         ),
         actions: [
           IconButton(

@@ -1283,13 +1283,13 @@ def assign_courier_to_order(*,order_public_id, courier_id,actor=None):
     )
 
     notification_type = Notification.Type.COURIER_ASSIGNED
-    title = "New order assignment"
-    message = "A new order has been assigned to you."
+    title = "تم تعيين طلب جديد لك"
+    message = "تم إسناد طلب توصيل جديد إليك. افتح التطبيق لمراجعة تفاصيل الطلب."
 
     if order.status == Order.Status.EXPIRED:
         notification_type = Notification.Type.COURIER_RETURN_REQUIRED
-        title = "Order return required"
-        message = "An expired order has been assigned to you for return."
+        title = "مطلوب إرجاع الطلب"
+        message = "تم إسناد طلب منتهي الصلاحية إليك لإعادته إلى الخزانة."
 
     create_notification(
         user=courier,
@@ -1304,13 +1304,13 @@ def assign_courier_to_order(*,order_public_id, courier_id,actor=None):
     )
 
     if order.status == Order.Status.EXPIRED:
-        customer_title = "A return courier is assigned"
-        customer_message = "Your pickup window ended. A courier is returning the order to the station."
+        customer_title = "تم تعيين مندوب لإرجاع طلبك"
+        customer_message = "انتهت مهلة الاستلام، والمندوب في طريقه لإرجاع الطلب إلى الخزانة."
         customer_next_step = "return_to_station"
         customer_notification_type = Notification.Type.COURIER_RETURN_REQUIRED
     else:
-        customer_title = "A courier is assigned to your order"
-        customer_message = "Your order is being prepared for delivery to the pickup station."
+        customer_title = "تم تعيين مندوب لطلبك"
+        customer_message = "يجري تجهيز طلبك للتوصيل إلى خزانة الاستلام."
         customer_next_step = "courier_delivery"
         customer_notification_type = Notification.Type.COURIER_ASSIGNED
 

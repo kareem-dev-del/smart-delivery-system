@@ -8,6 +8,7 @@ import 'package:shopease_mobile/core/routes/routes.dart';
 import 'package:shopease_mobile/core/theme/app_theme.dart';
 import 'package:shopease_mobile/core/utils/date_formatter.dart';
 import 'package:shopease_mobile/core/network/api_error.dart';
+import 'package:shopease_mobile/core/dependency_injection/di.dart';
 import 'package:shopease_mobile/cubits/auth/auth_cubit.dart';
 import 'package:shopease_mobile/models/courier_order.dart';
 import 'package:shopease_mobile/models/app_user.dart';
@@ -200,6 +201,18 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
     }
     setState(() => _isUpdatingShift = true);
     try {
+      if (!_isOnShift) {
+        final pushRegistered = await AppBlocProviders
+            .pushNotificationService
+            .registerCurrentDevice();
+        if (!mounted) return;
+        if (!pushRegistered) {
+          _showMessage(
+            'فعّل إشعارات SmartDrop واتصل بالإنترنت قبل بدء الشفت لاستقبال الطلبات.',
+          );
+          return;
+        }
+      }
       final nextShift = await widget.service.setShift(!_isOnShift);
       if (!mounted) return;
       setState(() {

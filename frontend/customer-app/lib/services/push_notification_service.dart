@@ -25,8 +25,8 @@ class PushNotificationService {
     );
   }
 
-  Future<void> registerCurrentDevice() async {
-    if (Firebase.apps.isEmpty) return;
+  Future<bool> registerCurrentDevice() async {
+    if (Firebase.apps.isEmpty) return false;
     try {
       final messaging = FirebaseMessaging.instance;
       final permission = await messaging.requestPermission(
@@ -34,16 +34,22 @@ class PushNotificationService {
         badge: true,
         sound: true,
       );
-      if (permission.authorizationStatus == AuthorizationStatus.denied) return;
+      if (permission.authorizationStatus == AuthorizationStatus.denied) {
+        return false;
+      }
 
       final token = await messaging.getToken();
-      if (token != null && token.isNotEmpty) await _registerToken(token);
+      if (token == null || token.isEmpty) return false;
+      final registered = await _registerToken(token);
+      if (!registered) return false;
       await _tokenSubscription?.cancel();
       _tokenSubscription = messaging.onTokenRefresh.listen((token) {
         _registerToken(token);
       });
+      return true;
     } catch (_) {
       // App notifications remain available when push permission or setup is missing.
+      return false;
     }
   }
 
@@ -90,15 +96,17 @@ class PushNotificationService {
       );
   }
 
-  Future<void> _registerToken(String token) async {
+  Future<bool> _registerToken(String token) async {
     try {
       await _client.post<Map<String, dynamic>>(
         '/api/notifications/devices/',
         body: {'token': token, 'platform': Platform.isIOS ? 'ios' : 'android'},
       );
+      return true;
     } catch (error) {
       // The app inbox remains available if device registration is offline.
       if (kDebugMode) debugPrint('Push device registration failed: $error');
+      return false;
     }
   }
 }
