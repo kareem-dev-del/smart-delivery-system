@@ -4,6 +4,7 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from accounts.models import UserProfile
+from notifications.models import Notification, NotificationOutbox
 
 from .models import Order
 
@@ -72,6 +73,19 @@ class OrderCourierAssignmentAPIViewTests(APITestCase):
 
         self.assertEqual(self.order.assigned_courier, self.courier)
         self.assertIsNotNone(self.order.courier_assigned_at)
+        courier_notification = Notification.objects.get(
+            user=self.courier,
+            order=self.order,
+            notification_type=Notification.Type.COURIER_ASSIGNED,
+        )
+        self.assertEqual(courier_notification.title, "تم تعيين طلب جديد لك")
+        self.assertIn("طلب توصيل جديد", courier_notification.message)
+        self.assertTrue(
+            NotificationOutbox.objects.filter(
+                notification=courier_notification,
+                channel=NotificationOutbox.Channel.PUSH,
+            ).exists()
+        )
 
     def test_customer_cannot_assign_courier(self):
         self.client.force_authenticate(user=self.customer)

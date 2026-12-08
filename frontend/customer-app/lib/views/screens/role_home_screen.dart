@@ -63,19 +63,28 @@ class _PushRegistrationGateState extends State<_PushRegistrationGate> {
   @override
   void initState() {
     super.initState();
-    AppBlocProviders.pushNotificationService.registerCurrentDevice();
+    unawaited(AppBlocProviders.pushNotificationService.registerCurrentDevice());
     if (Firebase.apps.isNotEmpty) {
       _openedSubscription = FirebaseMessaging.onMessageOpenedApp.listen(
-        (_) => _openInbox(),
+        _handleMessageTap,
       );
       FirebaseMessaging.instance.getInitialMessage().then((message) {
-        if (message != null) _openInbox();
+        if (message != null) _handleMessageTap(message);
       });
     }
   }
 
-  void _openInbox() {
+  void _handleMessageTap(RemoteMessage message) {
     if (!mounted) return;
+    final hasOrderContext =
+        message.data['order_public_id']?.toString().isNotEmpty ?? false;
+    if (widget.courierMode && hasOrderContext) {
+      // A courier push is an assignment alert. Return to the hub so the
+      // existing lifecycle refresh loads the task without blocking on the
+      // full notification inbox request.
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      return;
+    }
     Navigator.of(
       context,
     ).pushNamed(AppRoutes.notifications, arguments: widget.courierMode);
