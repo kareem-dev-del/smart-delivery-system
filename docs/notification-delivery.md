@@ -2,6 +2,12 @@
 
 SmartDrop stores in-app notifications and can deliver email, push notifications, and transactional SMS. For customers, one transactional email is queued only when the order becomes `ready_for_pickup`; courier assignment and pickup milestones remain in-app updates. The email goes to the address on the customer's account and includes the status, order reference, locker details when available, and a signed tracking link when a public HTTPS origin is configured. Pickup QR codes and tokens stay inside the app and are never emailed. Re-running a successfully completed email task does not send that same notification again.
 
+Email and push work is recorded as a database outbox event in the same transaction as its in-app notification. A post-commit wake-up queues work immediately; a periodic dispatcher recovers missed queue submissions and retries transient delivery failures up to five times with backoff. Stale queued or processing events are recovered after five minutes. Outbox channel/status/attempt/error details are visible in Django admin under Notification outbox. This is at-least-once delivery: a process crash after a provider accepts a message but before the database records success can still produce a duplicate.
+
+After fixing the recorded cause, an operator can manually requeue a terminal failure with `python manage.py retry_notification_outbox <event_id>`.
+
+Celery Beat must run for scheduled dispatch and recovery. The local Compose setup has a separate `celery-beat` service. For a single low-volume Railway Worker replica, start it with `celery -A config worker --beat --loglevel=INFO --concurrency=1`; before scaling workers horizontally, use a separate single Beat service instead of embedding Beat in every worker replica.
+
 ## Email configuration
 
 The local default uses Django's console email backend, which prints messages in the backend logs and does not send them to customers. To send real email, configure a Brevo account and verified sender, then put its SMTP credentials in your private `backend/.env` or in the hosting provider's secret variables:

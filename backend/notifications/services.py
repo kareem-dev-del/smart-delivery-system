@@ -3,9 +3,8 @@ from django.db import transaction
 from django.utils import timezone
 from django.conf import settings
 
-from .models import Notification
-from .tasks import deliver_notification_email_task
-from .tasks import deliver_notification_push_task
+from .models import Notification, NotificationOutbox
+from .tasks import dispatch_notification_outbox_task
 from .tasks import deliver_notification_sms_task
 
 
@@ -53,8 +52,9 @@ def create_notification(
         and notification_type == Notification.Type.ORDER_READY_FOR_PICKUP
     )
     if should_email_customer_pickup_ready:
-        transaction.on_commit(
-            lambda: deliver_notification_email_task.delay(notification.id)
+        NotificationOutbox.objects.create(
+            notification=notification,
+            channel=NotificationOutbox.Channel.EMAIL,
         )
     else:
         notification.delivery_status = Notification.DeliveryStatus.SKIPPED
@@ -64,10 +64,14 @@ def create_notification(
         notification.save(
             update_fields=("delivery_status", "delivery_error")
         )
-    if settings.FIREBASE_SERVICE_ACCOUNT_JSON:
-        transaction.on_commit(
-            lambda: deliver_notification_push_task.delay(notification.id)
-        )
+    NotificationOutbox.objects.create(
+        notification=notification,
+        channel=NotificationOutbox.Channel.PUSH,
+    )
+    transaction.on_commit(
+        lambda: dispatch_notification_outbox_task.delay(),
+        robust=True,
+    )
 
     if notification_type == Notification.Type.ORDER_READY_FOR_PICKUP:
         if settings.SMS_ENABLED:

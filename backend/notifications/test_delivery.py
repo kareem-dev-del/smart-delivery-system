@@ -7,6 +7,7 @@ from django.utils import timezone
 
 from orders.models import Order
 from .models import Notification
+from .models import NotificationOutbox
 from .services import create_notification
 from .tasks import deliver_notification_email_task
 
@@ -29,10 +30,10 @@ class NotificationDeliveryTests(TestCase):
             delivery_deadline=now,
         )
 
-    @patch("notifications.services.deliver_notification_email_task")
-    def test_create_notification_enqueues_email_delivery_after_commit(
+    @patch("notifications.services.dispatch_notification_outbox_task")
+    def test_create_notification_persists_outbox_and_dispatches_after_commit(
         self,
-        mocked_task,
+        mocked_dispatch_task,
     ):
         with self.captureOnCommitCallbacks(execute=True):
             notification = create_notification(
@@ -44,7 +45,18 @@ class NotificationDeliveryTests(TestCase):
             )
 
         self.assertEqual(notification.user, self.user)
-        mocked_task.delay.assert_called_once_with(notification.id)
+        self.assertSetEqual(
+            set(
+                NotificationOutbox.objects.filter(
+                    notification=notification,
+                ).values_list("channel", flat=True)
+            ),
+            {
+                NotificationOutbox.Channel.EMAIL,
+                NotificationOutbox.Channel.PUSH,
+            },
+        )
+        mocked_dispatch_task.delay.assert_called_once_with()
     @override_settings(
         EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
         DEFAULT_FROM_EMAIL="Smart Delivery <no-reply@example.com>",
