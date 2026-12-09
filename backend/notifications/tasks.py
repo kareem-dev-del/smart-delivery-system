@@ -142,6 +142,9 @@ def build_notification_email_message(notification):
         if order.locker_station_id:
             lines.append(f"محطة الاستلام: {order.locker_station.name}")
             lines.append(f"العنوان: {order.locker_station.address}")
+            directions_url = _email_locker_directions_url(order)
+            if directions_url:
+                lines.append(f"الاتجاهات إلى الخزانة على الخريطة: {directions_url}")
         if order.delivery_deadline:
             deadline = timezone.localtime(order.delivery_deadline).strftime(
                 "%d/%m/%Y %H:%M"
@@ -183,6 +186,23 @@ def _email_tracking_url(order):
         return ""
 
 
+def _email_locker_directions_url(order):
+    station = getattr(order, "locker_station", None)
+    if station is None:
+        return ""
+
+    destination = ""
+    if station.latitude is not None and station.longitude is not None:
+        destination = f"{station.latitude},{station.longitude}"
+    elif station.address:
+        destination = station.address
+    if not destination:
+        return ""
+
+    query = urlencode({"api": "1", "destination": destination})
+    return f"https://www.google.com/maps/dir/?{query}"
+
+
 def build_notification_email_html(notification):
     order = notification.order
     deadline = (
@@ -207,6 +227,9 @@ def build_notification_email_html(notification):
                 order.locker_station.address
                 if order and order.locker_station_id
                 else ""
+            ),
+            "locker_directions_url": (
+                _email_locker_directions_url(order) if order else ""
             ),
             "drawer_number": (
                 order.assigned_drawer.number

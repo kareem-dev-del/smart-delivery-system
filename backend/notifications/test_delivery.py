@@ -5,6 +5,7 @@ from django.core import mail
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
+from lockers.models import LockerStation
 from orders.models import Order
 from .models import Notification
 from .models import NotificationOutbox
@@ -23,9 +24,17 @@ class NotificationDeliveryTests(TestCase):
             password="test-password",
         )
         now = timezone.now()
+        self.locker = LockerStation.objects.create(
+            name="Nasr City Locker",
+            code="TEST-EMAIL-LOCKER",
+            address="Abbas El Akkad Street, Nasr City, Cairo, Egypt",
+            latitude="30.061200",
+            longitude="31.342100",
+        )
         self.order = Order.objects.create(
             customer=self.user,
             status=Order.Status.READY_FOR_PICKUP,
+            locker_station=self.locker,
             ready_for_pickup_at=now,
             delivery_deadline=now,
         )
@@ -80,6 +89,13 @@ class NotificationDeliveryTests(TestCase):
             "Your order is ready for pickup.",
             mail.outbox[0].body,
         )
+        maps_url = (
+            "https://www.google.com/maps/dir/?api=1&destination="
+            "30.061200%2C31.342100"
+        )
+        self.assertIn(maps_url, mail.outbox[0].body)
+        html_alternative = mail.outbox[0].alternatives[0][0]
+        self.assertIn(maps_url.replace("&", "&amp;"), html_alternative)
 
         notification.refresh_from_db()
         self.assertEqual(
