@@ -33,8 +33,12 @@
     <tr>
       <td style="padding:0 26px 24px;text-align:center;">
         {% if tracking_url %}
-          <a href="{{ tracking_url }}" style="display:inline-block;padding:13px 22px;background:#2166dc;color:#fff;text-decoration:none;border-radius:9px;font-weight:bold;">تتبّع الشحنة</a>
-        {% else %}
+          <a href="{{ tracking_url }}" style="display:inline-block;margin:5px;padding:13px 22px;background:#2166dc;color:#fff;text-decoration:none;border-radius:9px;font-weight:bold;">تتبّع الشحنة</a>
+        {% endif %}
+        {% if locker_directions_url %}
+          <a href="{{ locker_directions_url }}" style="display:inline-block;margin:5px;padding:13px 22px;background:#119b73;color:#fff;text-decoration:none;border-radius:9px;font-weight:bold;">الاتجاهات إلى الخزانة</a>
+        {% endif %}
+        {% if not tracking_url and not locker_directions_url %}
           <p style="margin:0;color:#52657c;line-height:1.7;">لفتح تفاصيل التتبع، ادخل إلى تطبيق SmartDrop ثم اختر «طلباتي».</p>
         {% endif %}
         {% if show_pickup_qr_note %}<p style="margin:18px 0 0;color:#687990;font-size:13px;line-height:1.7;">رمز QR للاستلام موجود داخل التطبيق. لا تشاركه مع أي شخص.</p>{% endif %}
