@@ -45,7 +45,7 @@ class PushDeviceSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = PushDevice
-        fields = ("token", "platform")
+        fields = ("token", "platform", "language_code")
 
     def validate_token(self, value):
         value = value.strip()

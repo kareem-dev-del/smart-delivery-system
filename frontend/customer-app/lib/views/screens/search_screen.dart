@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:shopease_mobile/core/localization/localized_text.dart';
+import 'package:shopease_mobile/core/localization/app_translations.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shopease_mobile/cubits/cart/cart_cubit.dart';
 import 'package:shopease_mobile/cubits/search/search_cubit.dart';
@@ -56,7 +58,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     autofocus: true,
                     decoration: InputDecoration(
                       isDense: true,
-                      hintText: 'Search products...',
+                      hintText: 'Search products...'.localized,
                       prefixIcon: const Icon(Icons.search_rounded),
                       suffixIcon: _searchController.text.isEmpty
                           ? null

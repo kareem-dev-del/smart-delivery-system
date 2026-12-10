@@ -1,6 +1,7 @@
 import 'dart:async';
+import 'package:shopease_mobile/core/localization/localized_text.dart';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shopease_mobile/core/dependency_injection/di.dart';

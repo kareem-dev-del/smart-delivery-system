@@ -30,7 +30,7 @@ class CustomerNotification {
   factory CustomerNotification.fromJson(Map<String, dynamic> json) =>
       CustomerNotification(
         id: int.tryParse('${json['id']}') ?? 0,
-        title: '${json['title'] ?? 'Order update'}',
+        title: '${json['title'] ?? 'تحديث على طلبك'}',
         message: '${json['message'] ?? ''}',
         notificationType: '${json['notification_type'] ?? ''}',
         isRead: json['is_read'] as bool? ?? false,

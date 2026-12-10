@@ -167,6 +167,9 @@ class PushDeviceAPIView(APIView):
             defaults={
                 "user": request.user,
                 "platform": serializer.validated_data["platform"],
+                "language_code": serializer.validated_data.get(
+                    "language_code", PushDevice.Language.ARABIC
+                ),
             },
         )
         return Response(

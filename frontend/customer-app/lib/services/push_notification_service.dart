@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'package:shopease_mobile/core/localization/localized_text.dart';
 import 'dart:io';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter/services.dart';
+import 'package:shopease_mobile/core/localization/app_language_controller.dart';
+import 'package:shopease_mobile/core/localization/app_translations.dart';
 import 'package:shopease_mobile/core/network/api_client.dart';
 
 class PushNotificationService {
@@ -66,17 +69,25 @@ class PushNotificationService {
     _tokenSubscription = null;
   }
 
+  Future<void> updateRegisteredDeviceLanguage() async {
+    if (Firebase.apps.isEmpty) return;
+    final token = await FirebaseMessaging.instance.getToken();
+    if (token != null && token.isNotEmpty) await _registerToken(token);
+  }
+
   Future<void> showForegroundMessage(RemoteMessage message) async {
-    final title = message.notification?.title ?? 'SmartDrop order update';
-    final body =
-        message.notification?.body ?? 'Open the app to view the update.';
+    final title = message.notification?.title ?? 'تحديث من SmartDrop';
+    final body = message.notification?.body ?? 'افتح التطبيق لعرض التفاصيل.';
+    final displayTitle = AppTranslations.translate(title);
+    final displayBody = AppTranslations.translate(body);
     if (Platform.isAndroid) {
       try {
         await _nativeNotifications.invokeMethod<void>('show', {
-          'id': int.tryParse(message.data['notification_id'] ?? '') ??
+          'id':
+              int.tryParse(message.data['notification_id'] ?? '') ??
               message.hashCode,
-          'title': title,
-          'body': body,
+          'title': displayTitle,
+          'body': displayBody,
         });
       } catch (error) {
         if (kDebugMode) {
@@ -90,7 +101,7 @@ class PushNotificationService {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text('$title: $body'),
+          content: Text('$displayTitle: $displayBody'),
           duration: const Duration(seconds: 6),
         ),
       );
@@ -100,7 +111,11 @@ class PushNotificationService {
     try {
       await _client.post<Map<String, dynamic>>(
         '/api/notifications/devices/',
-        body: {'token': token, 'platform': Platform.isIOS ? 'ios' : 'android'},
+        body: {
+          'token': token,
+          'platform': Platform.isIOS ? 'ios' : 'android',
+          'language_code': AppLanguageController.instance.languageCode,
+        },
       );
       return true;
     } catch (error) {

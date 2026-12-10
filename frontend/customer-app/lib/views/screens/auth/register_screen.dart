@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:shopease_mobile/core/localization/localized_text.dart';
+import 'package:shopease_mobile/core/localization/app_translations.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shopease_mobile/core/utils/validation_util.dart';
 import 'package:shopease_mobile/cubits/auth/auth_cubit.dart';
@@ -104,8 +106,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     TextFormField(
                       controller: _usernameController,
                       textInputAction: TextInputAction.next,
-                      decoration: const InputDecoration(
-                        labelText: 'Username',
+                      decoration: InputDecoration(
+                        labelText: 'Username'.localized,
                         prefixIcon: Icon(Icons.alternate_email_rounded),
                       ),
                       validator: (value) {
@@ -121,8 +123,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     TextFormField(
                       controller: _firstNameController,
                       textCapitalization: TextCapitalization.words,
-                      decoration: const InputDecoration(
-                        labelText: 'First name',
+                      decoration: InputDecoration(
+                        labelText: 'First name'.localized,
                         prefixIcon: Icon(Icons.person_outline_rounded),
                       ),
                       validator:
@@ -135,8 +137,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       controller: _lastNameController,
                       textCapitalization: TextCapitalization.words,
                       textInputAction: TextInputAction.next,
-                      decoration: const InputDecoration(
-                        labelText: 'Last name',
+                      decoration: InputDecoration(
+                        labelText: 'Last name'.localized,
                         prefixIcon: Icon(Icons.person_outline_rounded),
                       ),
                       validator:
@@ -148,8 +150,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     TextFormField(
                       controller: _emailController,
                       keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(
-                        labelText: 'Email',
+                      decoration: InputDecoration(
+                        labelText: 'Email'.localized,
                         prefixIcon: Icon(Icons.email_outlined),
                       ),
                       validator: Validators.email,
@@ -160,8 +162,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       controller: _phoneController,
                       keyboardType: TextInputType.phone,
                       textInputAction: TextInputAction.next,
-                      decoration: const InputDecoration(
-                        labelText: 'Phone number',
+                      decoration: InputDecoration(
+                        labelText: 'Phone number'.localized,
                         prefixIcon: Icon(Icons.phone_outlined),
                       ),
                       validator: Validators.phone,
@@ -172,7 +174,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       controller: _passwordController,
                       obscureText: _obscurePassword,
                       decoration: InputDecoration(
-                        labelText: 'Password',
+                        labelText: 'Password'.localized,
                         prefixIcon: const Icon(Icons.lock_outline_rounded),
                         suffixIcon: IconButton(
                           icon: Icon(
@@ -194,8 +196,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       controller: _confirmPasswordController,
                       obscureText: _obscurePassword,
                       textInputAction: TextInputAction.done,
-                      decoration: const InputDecoration(
-                        labelText: 'Confirm password',
+                      decoration: InputDecoration(
+                        labelText: 'Confirm password'.localized,
                         prefixIcon: Icon(Icons.lock_outline_rounded),
                       ),
                       validator:

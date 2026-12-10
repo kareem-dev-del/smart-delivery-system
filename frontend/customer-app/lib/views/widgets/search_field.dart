@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:shopease_mobile/core/localization/app_translations.dart';
 import 'package:shopease_mobile/core/theme/app_theme.dart';
 
 class SearchField extends StatelessWidget {
@@ -25,7 +26,7 @@ class SearchField extends StatelessWidget {
       onChanged: onChanged,
       onSubmitted: onSubmitted,
       decoration: InputDecoration(
-        hintText: hint,
+        hintText: hint.localized,
         hintStyle: TextStyle(color: context.colors.mutedForeground),
         prefixIcon: const Icon(Icons.search_rounded),
         suffixIcon:

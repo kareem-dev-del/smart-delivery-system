@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:shopease_mobile/core/localization/localized_text.dart';
+import 'package:shopease_mobile/core/localization/app_translations.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shopease_mobile/core/dependency_injection/di.dart'; // [تعديل] عشان الوصول لـ subcategoryController
 import 'package:shopease_mobile/core/routes/routes.dart';
@@ -272,7 +274,7 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
         controller: _searchCtrl,
         onChanged: (v) => setState(() => _searchQuery = v),
         decoration: InputDecoration(
-          hintText: 'Search in ${widget.category.name}...',
+          hintText: 'Search in ${widget.category.name}...'.localized,
           hintStyle: TextStyle(
             color: context.colors.mutedForeground,
             fontSize: 14,

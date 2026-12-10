@@ -130,8 +130,9 @@ def _firebase_messaging():
 
 
 def build_notification_email_message(notification):
+    _, notification_message = localized_notification_content(notification)
     lines = [
-        notification.message,
+        notification_message,
         "",
         f"حالة الشحنة: {_email_status_text(notification)}",
     ]
@@ -164,15 +165,105 @@ def build_notification_email_message(notification):
 
 
 def _email_status_text(notification):
-    status_by_type = {
-        Notification.Type.ORDER_READY_FOR_PICKUP: "طلبك جاهز للاستلام",
-        Notification.Type.ORDER_COURIER_PICKED_UP: "المندوب استلم طلبك وهو في الطريق إلى الخزانة",
-        Notification.Type.ORDER_PICKUP_EXPIRED: "انتهت مهلة استلام الطلب",
-        Notification.Type.COURIER_ASSIGNED: "تم تعيين مندوب لطلبك",
-        Notification.Type.COURIER_ASSIGNMENT_CHANGED: "تم تحديث المندوب المعيّن لطلبك",
-        Notification.Type.COURIER_RETURN_REQUIRED: "الطلب يحتاج إلى متابعة إرجاع",
+    title, _ = localized_notification_content(notification)
+    return title
+
+
+def localized_notification_content(notification, language_code="ar"):
+    """Return localized title and body for current and queued notifications."""
+    is_courier = (
+        getattr(getattr(notification.user, "profile", None), "role", "")
+        == "courier"
+    )
+    content_by_type = {
+        Notification.Type.ORDER_READY_FOR_PICKUP: (
+            "طلبك جاهز للاستلام",
+            "طلبك جاهز للاستلام من خزانة الاستلام. افتح التطبيق لعرض موقعها ورمز QR.",
+        ),
+        Notification.Type.ORDER_COURIER_PICKED_UP: (
+            "المندوب استلم طلبك",
+            "استلم المندوب طلبك، وهو في طريقه إلى خزانة الاستلام.",
+        ),
+        Notification.Type.ORDER_PICKUP_EXPIRED: (
+            "انتهت مهلة استلام الطلب",
+            "انتهت مهلة استلام طلبك من الخزانة. افتح التطبيق لمعرفة الخطوة التالية.",
+        ),
+        Notification.Type.COURIER_ASSIGNED: (
+            "تم تعيين طلب جديد لك" if is_courier else "تم تعيين مندوب لطلبك",
+            (
+                "تم إسناد طلب توصيل جديد إليك. افتح التطبيق لمراجعة التفاصيل."
+                if is_courier
+                else "يجري تجهيز طلبك للتوصيل إلى خزانة الاستلام."
+            ),
+        ),
+        Notification.Type.COURIER_ASSIGNMENT_CHANGED: (
+            "تم نقل الطلب إلى مندوب آخر",
+            "لم يعد هذا الطلب ضمن مهام التوصيل المسندة إليك.",
+        ),
+        Notification.Type.COURIER_RETURN_REQUIRED: (
+            "مطلوب إرجاع الطلب",
+            (
+                "يرجى مراجعة تفاصيل الطلب وإعادته إلى الخزانة."
+                if is_courier
+                else "يحتاج طلبك إلى الإرجاع للخزانة. افتح التطبيق لمعرفة التفاصيل."
+            ),
+        ),
     }
-    return status_by_type.get(notification.notification_type, notification.title)
+    if language_code == "en":
+        content_by_type = {
+            Notification.Type.ORDER_READY_FOR_PICKUP: (
+                "Your order is ready for pickup",
+                "Your order is ready at the pickup locker. Open the app to view its location and QR code.",
+            ),
+            Notification.Type.ORDER_COURIER_PICKED_UP: (
+                "The courier picked up your order",
+                "The courier picked up your order and is taking it to the pickup locker.",
+            ),
+            Notification.Type.ORDER_PICKUP_EXPIRED: (
+                "The pickup window has expired",
+                "The pickup window for your order has expired. Open the app for next steps.",
+            ),
+            Notification.Type.COURIER_ASSIGNED: (
+                "New order assigned to you" if is_courier else "A courier has been assigned",
+                (
+                    "A new delivery has been assigned to you. Open the app to review the details."
+                    if is_courier
+                    else "Your order is being prepared for delivery to the pickup locker."
+                ),
+            ),
+            Notification.Type.COURIER_ASSIGNMENT_CHANGED: (
+                "Order reassigned",
+                "This order is no longer assigned to you.",
+            ),
+            Notification.Type.COURIER_RETURN_REQUIRED: (
+                "Return required",
+                (
+                    "Review the order details and return it to the locker."
+                    if is_courier
+                    else "Your order must be returned to the locker. Open the app for details."
+                ),
+            ),
+        }
+    content = content_by_type.get(notification.notification_type)
+    if content:
+        return content
+
+    if language_code == "en":
+        return (
+            notification.title or "SmartDrop update",
+            notification.message or "You have a new update. Open the app to view details.",
+        )
+
+    has_arabic_title = any("\u0600" <= char <= "\u06ff" for char in notification.title)
+    has_arabic_message = any(
+        "\u0600" <= char <= "\u06ff" for char in notification.message
+    )
+    return (
+        notification.title if has_arabic_title else "تحديث من SmartDrop",
+        notification.message
+        if has_arabic_message
+        else "لديك تحديث جديد. افتح التطبيق لمعرفة التفاصيل.",
+    )
 
 
 def _email_tracking_url(order):
@@ -204,6 +295,7 @@ def _email_locker_directions_url(order):
 
 
 def build_notification_email_html(notification):
+    _, notification_message = localized_notification_content(notification)
     order = notification.order
     deadline = (
         timezone.localtime(order.delivery_deadline).strftime("%d/%m/%Y %H:%M")
@@ -214,7 +306,7 @@ def build_notification_email_html(notification):
         "notifications/email/shipping_update.html",
         {
             "status_text": _email_status_text(notification),
-            "message": notification.message,
+            "message": notification_message,
             "order_reference": (
                 f"SD{order.public_id.hex[:10].upper()}" if order else ""
             ),
@@ -315,7 +407,7 @@ def deliver_notification_email_task(self, notification_id):
 
         try:
             send_mail(
-                subject=notification.title,
+                subject=localized_notification_content(notification)[0],
                 message=build_notification_email_message(notification),
                 html_message=build_notification_email_html(notification),
                 from_email=settings.DEFAULT_FROM_EMAIL,
@@ -370,7 +462,9 @@ def deliver_notification_push_task(self, notification_id):
 
     messaging, app = firebase
     tokens = list(
-        PushDevice.objects.filter(user=notification.user).values_list("id", "token")
+        PushDevice.objects.filter(user=notification.user).values_list(
+            "id", "token", "language_code"
+        )
     )
     if not tokens:
         logger.info(
@@ -394,14 +488,17 @@ def deliver_notification_push_task(self, notification_id):
     stale_device_ids = []
     sent_count = 0
     failure_reasons = []
-    for device_id, token in tokens:
+    for device_id, token, language_code in tokens:
+        notification_title, notification_body = localized_notification_content(
+            notification, language_code
+        )
         try:
             messaging.send(
                 messaging.Message(
                     token=token,
                     notification=messaging.Notification(
-                        title=notification.title,
-                        body=notification.message[:200],
+                        title=notification_title,
+                        body=notification_body[:200],
                     ),
                     data=data,
                     android=messaging.AndroidConfig(
