@@ -1,6 +1,8 @@
 import 'dart:io';
+import 'package:shopease_mobile/core/localization/localized_text.dart';
+import 'package:shopease_mobile/core/localization/app_translations.dart';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shopease_mobile/core/config/app_config.dart';
@@ -190,8 +192,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   TextFormField(
                     controller: _nameCtrl,
                     textCapitalization: TextCapitalization.words,
-                    decoration: const InputDecoration(
-                      labelText: 'Full Name',
+                    decoration: InputDecoration(
+                      labelText: 'Full Name'.localized,
                       prefixIcon: Icon(Icons.person_outline_rounded),
                     ),
                     validator:
@@ -205,8 +207,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   TextFormField(
                     controller: _emailCtrl,
                     keyboardType: TextInputType.emailAddress,
-                    decoration: const InputDecoration(
-                      labelText: 'Email',
+                    decoration: InputDecoration(
+                      labelText: 'Email'.localized,
                       prefixIcon: Icon(Icons.email_outlined),
                     ),
                     validator: (v) {

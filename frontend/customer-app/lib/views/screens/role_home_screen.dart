@@ -1,8 +1,9 @@
 import 'dart:async';
+import 'package:shopease_mobile/core/localization/localized_text.dart';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shopease_mobile/core/dependency_injection/di.dart';
 import 'package:shopease_mobile/core/routes/routes.dart';

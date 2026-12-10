@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'package:shopease_mobile/core/localization/localized_text.dart';
+import 'package:shopease_mobile/core/localization/app_translations.dart';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import 'package:shopease_mobile/core/dependency_injection/di.dart';
 import 'package:shopease_mobile/core/routes/routes.dart';
 import 'package:shopease_mobile/core/theme/app_theme.dart';
@@ -58,7 +60,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
         );
       });
     } catch (error) {
-      _showMessage('Could not mark notifications as read: $error');
+      _showMessage('تعذر تحديد الإشعارات كمقروءة. حاول مرة أخرى.');
     } finally {
       if (mounted) setState(() => _markingAll = false);
     }
@@ -69,7 +71,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       try {
         await _service.markRead(notification.id);
       } catch (error) {
-        _showMessage('Could not update notification: $error');
+        _showMessage('تعذر تحديث الإشعار. حاول مرة أخرى.');
         return;
       }
     }
@@ -105,6 +107,48 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     }
   }
 
+  String _notificationTitle(CustomerNotification notification) {
+    return switch (notification.notificationType) {
+      'order_ready_for_pickup' => 'طلبك جاهز للاستلام',
+      'order_pickup_expired' => 'انتهت مهلة استلام الطلب',
+      'courier_assigned' =>
+        widget.courierMode ? 'تم تعيين طلب جديد لك' : 'تم تعيين مندوب لطلبك',
+      'courier_assignment_changed' => 'تم نقل الطلب إلى مندوب آخر',
+      'order_courier_picked_up' => 'المندوب استلم طلبك',
+      'courier_return_required' => 'مطلوب إرجاع الطلب',
+      _ =>
+        _containsArabic(notification.title) ? notification.title : 'تحديث جديد',
+    };
+  }
+
+  String _notificationMessage(CustomerNotification notification) {
+    return switch (notification.notificationType) {
+      'order_ready_for_pickup' =>
+        'طلبك موجود في خزانة الاستلام. افتح التطبيق لعرض رمز QR وموقع الخزانة.',
+      'order_pickup_expired' =>
+        'انتهت مهلة استلام طلبك. افتح التطبيق لمعرفة الخطوة التالية.',
+      'courier_assigned' =>
+        widget.courierMode
+            ? 'تم إسناد طلب توصيل جديد إليك. افتح صفحة المندوب لمراجعة التفاصيل.'
+            : 'يجري تجهيز طلبك للتوصيل إلى خزانة الاستلام.',
+      'courier_assignment_changed' =>
+        'لم يعد هذا الطلب ضمن مهام التوصيل المسندة إليك.',
+      'order_courier_picked_up' =>
+        'استلم المندوب طلبك، وهو في طريقه إلى خزانة الاستلام.',
+      'courier_return_required' =>
+        widget.courierMode
+            ? 'يرجى مراجعة تفاصيل الطلب وإعادته إلى الخزانة.'
+            : 'يحتاج طلبك إلى الإرجاع للخزانة. افتح التطبيق لمعرفة التفاصيل.',
+      _ =>
+        _containsArabic(notification.message)
+            ? notification.message
+            : 'لديك تحديث جديد. افتح التطبيق لمعرفة التفاصيل.',
+    };
+  }
+
+  bool _containsArabic(String value) =>
+      RegExp(r'[\u0600-\u06FF]').hasMatch(value);
+
   void _showMessage(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
@@ -116,12 +160,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          widget.courierMode ? 'إشعارات المندوب' : 'Notifications',
-        ),
+        title: Text('الإشعارات'),
         actions: [
           IconButton(
-            tooltip: 'Refresh notifications',
+            tooltip: 'تحديث الإشعارات'.localized,
             onPressed: _refresh,
             icon: const Icon(Icons.refresh_rounded),
           ),
@@ -137,10 +179,10 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           if (snapshot.hasError && !snapshot.hasData) {
             return _MessageState(
               icon: Icons.cloud_off_outlined,
-              message: 'Could not load notifications.',
+              message: 'تعذر تحميل الإشعارات.',
               action: TextButton(
                 onPressed: _refresh,
-                child: const Text('Retry'),
+                child: const Text('إعادة المحاولة'),
               ),
             );
           }
@@ -154,7 +196,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   SizedBox(height: 150),
                   _MessageState(
                     icon: Icons.notifications_none_rounded,
-                    message: 'You are all caught up.',
+                    message: 'لا توجد إشعارات جديدة.',
                   ),
                 ],
               ),
@@ -187,7 +229,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                 ),
                               )
                               : const Icon(Icons.done_all_rounded, size: 18),
-                      label: const Text('Mark all as read'),
+                      label: const Text('تحديد الكل كمقروء'),
                     ),
                   );
                 }
@@ -195,6 +237,8 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                     notifications[index - (unreadCount > 0 ? 1 : 0)];
                 return _NotificationTile(
                   notification: notification,
+                  title: _notificationTitle(notification),
+                  message: _notificationMessage(notification),
                   onTap: () => _openNotification(notification),
                 );
               },
@@ -207,9 +251,16 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 }
 
 class _NotificationTile extends StatelessWidget {
-  const _NotificationTile({required this.notification, required this.onTap});
+  const _NotificationTile({
+    required this.notification,
+    required this.title,
+    required this.message,
+    required this.onTap,
+  });
 
   final CustomerNotification notification;
+  final String title;
+  final String message;
   final VoidCallback onTap;
 
   @override
@@ -245,7 +296,7 @@ class _NotificationTile extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      notification.title,
+                      title,
                       style: TextStyle(
                         color: colors.foreground,
                         fontWeight:
@@ -256,7 +307,7 @@ class _NotificationTile extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      notification.message,
+                      message,
                       style: TextStyle(
                         color: colors.mutedForeground,
                         fontSize: 13,

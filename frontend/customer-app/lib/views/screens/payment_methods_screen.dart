@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:shopease_mobile/core/localization/localized_text.dart';
+import 'package:shopease_mobile/core/localization/app_translations.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shopease_mobile/core/theme/app_theme.dart';
 import 'package:shopease_mobile/cubits/payment_methods/payment_methods_cubit.dart';
@@ -377,7 +379,7 @@ class _AddCardSheetState extends State<_AddCardSheet> {
             const SizedBox(height: 14),
             DropdownButtonFormField<PaymentMethodType>(
               value: _type,
-              decoration: const InputDecoration(labelText: 'Card Type'),
+              decoration: InputDecoration(labelText: 'Card Type'.localized),
               items: const [
                 DropdownMenuItem(value: PaymentMethodType.visa, child: Text('Visa')),
                 DropdownMenuItem(
@@ -391,8 +393,8 @@ class _AddCardSheetState extends State<_AddCardSheet> {
               controller: _numberController,
               keyboardType: TextInputType.number,
               textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(
-                  labelText: 'Card Number',
+              decoration: InputDecoration(
+                  labelText: 'Card Number'.localized,
                   prefixIcon: Icon(Icons.credit_card_rounded)),
               validator: (v) =>
                   (v == null || v.trim().length < 16) ? 'Enter a valid card number.' : null,
@@ -401,8 +403,8 @@ class _AddCardSheetState extends State<_AddCardSheet> {
             TextFormField(
               controller: _nameController,
               textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(
-                  labelText: 'Cardholder Name',
+              decoration: InputDecoration(
+                  labelText: 'Cardholder Name'.localized,
                   prefixIcon: Icon(Icons.person_outline_rounded)),
               validator: (v) =>
                   (v == null || v.trim().isEmpty) ? 'Required' : null,
@@ -415,7 +417,7 @@ class _AddCardSheetState extends State<_AddCardSheet> {
                     controller: _expiryController,
                     keyboardType: TextInputType.datetime,
                     textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(labelText: 'MM/YY'),
+                    decoration: InputDecoration(labelText: 'MM/YY'.localized),
                     validator: (v) =>
                         (v == null || v.trim().isEmpty) ? 'Required' : null,
                   ),
@@ -427,7 +429,7 @@ class _AddCardSheetState extends State<_AddCardSheet> {
                     keyboardType: TextInputType.number,
                     obscureText: true,
                     textInputAction: TextInputAction.done,
-                    decoration: const InputDecoration(labelText: 'CVV'),
+                    decoration: InputDecoration(labelText: 'CVV'.localized),
                     validator: (v) =>
                         (v == null || v.trim().length < 3) ? 'Required' : null,
                   ),

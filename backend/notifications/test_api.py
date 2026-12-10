@@ -165,6 +165,7 @@ class NotificationAPIViewTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["platform"], "android")
+        self.assertEqual(response.data["language_code"], "ar")
         self.assertTrue(
             PushDevice.objects.filter(
                 user=self.customer,
@@ -184,12 +185,13 @@ class NotificationAPIViewTests(APITestCase):
 
         response = self.client.post(
             reverse("push-device"),
-            {"token": token, "platform": "android"},
+            {"token": token, "platform": "android", "language_code": "en"},
             format="json",
         )
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(PushDevice.objects.get(token=token).user_id, self.customer.id)
+        self.assertEqual(PushDevice.objects.get(token=token).language_code, "en")
 
     def test_invalid_push_device_platform_returns_400_and_logs_safe_reason(self):
         self.client.force_authenticate(user=self.customer)

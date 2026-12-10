@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
+import 'package:shopease_mobile/core/localization/localized_text.dart';
+import 'package:shopease_mobile/core/localization/app_translations.dart';
 import 'package:shopease_mobile/core/theme/app_theme.dart';
 
 /// Call with:
@@ -283,12 +285,13 @@ class _WriteReviewSheetState extends State<WriteReviewSheet> {
             },
             decoration: InputDecoration(
               hintText:
-                  'What did you like or dislike? How was the quality?',
+                  'What did you like or dislike? How was the quality?'
+                      .localized,
               hintStyle: TextStyle(
                 color: context.colors.mutedForeground,
                 fontSize: 13,
               ),
-              errorText: _textError,
+              errorText: _textError?.localized,
               counterStyle: TextStyle(
                 color: context.colors.mutedForeground,
                 fontSize: 11,

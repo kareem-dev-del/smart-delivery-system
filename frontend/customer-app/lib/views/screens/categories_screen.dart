@@ -1,6 +1,7 @@
 import 'dart:ui';
+import 'package:shopease_mobile/core/localization/localized_text.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shopease_mobile/cubits/catalog/catalog_cubit.dart';
 import 'package:shopease_mobile/core/routes/routes.dart';

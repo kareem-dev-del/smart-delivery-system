@@ -83,10 +83,10 @@ class NotificationDeliveryTests(TestCase):
 
         self.assertTrue(result)
         self.assertEqual(len(mail.outbox), 1)
-        self.assertEqual(mail.outbox[0].subject, "Order ready")
+        self.assertEqual(mail.outbox[0].subject, "طلبك جاهز للاستلام")
         self.assertEqual(mail.outbox[0].to, ["customer@example.com"])
         self.assertIn(
-            "Your order is ready for pickup.",
+            "طلبك جاهز للاستلام من خزانة الاستلام.",
             mail.outbox[0].body,
         )
         maps_url = (

@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'package:shopease_mobile/core/localization/localized_text.dart';
+import 'package:shopease_mobile/core/localization/app_translations.dart';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
@@ -472,7 +474,7 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
         title: const Text('Courier hub'),
         actions: [
           IconButton(
-            tooltip: 'Notifications',
+            tooltip: 'Notifications'.localized,
             onPressed: _openNotifications,
             icon:
                 _unreadNotificationCount == 0
@@ -487,12 +489,12 @@ class _CourierHomeScreenState extends State<CourierHomeScreen>
                     ),
           ),
           IconButton(
-            tooltip: 'Refresh assignments',
+            tooltip: 'Refresh assignments'.localized,
             onPressed: _isLoading ? null : _load,
             icon: const Icon(Icons.refresh_rounded),
           ),
           IconButton(
-            tooltip: 'Sign out',
+            tooltip: 'Sign out'.localized,
             onPressed: _logout,
             icon: const Icon(Icons.logout_rounded),
           ),

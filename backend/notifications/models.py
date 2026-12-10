@@ -7,27 +7,27 @@ class Notification(models.Model):
     class Type(models.TextChoices):
         ORDER_READY_FOR_PICKUP = (
             "order_ready_for_pickup",
-            "Order Ready For Pickup",
+            "الطلب جاهز للاستلام",
         )
         ORDER_PICKUP_EXPIRED = (
             "order_pickup_expired",
-            "Order Pickup Expired",
+            "انتهت مهلة استلام الطلب",
         )
         COURIER_ASSIGNED = (
             "courier_assigned",
-            "Courier Assigned",
+            "تم تعيين مندوب",
         )
         COURIER_ASSIGNMENT_CHANGED = (
             "courier_assignment_changed",
-            "Courier Assignment Changed",
+            "تم تغيير المندوب المعيّن",
         )
         ORDER_COURIER_PICKED_UP = (
             "order_courier_picked_up",
-            "Order Courier Picked Up",
+            "المندوب استلم الطلب",
         )
         COURIER_RETURN_REQUIRED = (
             "courier_return_required",
-            "Courier Return Required",
+            "مطلوب إرجاع الطلب",
         )
 
     class DeliveryStatus(models.TextChoices):
@@ -98,6 +98,10 @@ class PushDevice(models.Model):
         ANDROID = "android", "Android"
         IOS = "ios", "iOS"
 
+    class Language(models.TextChoices):
+        ARABIC = "ar", "Arabic"
+        ENGLISH = "en", "English"
+
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -105,6 +109,11 @@ class PushDevice(models.Model):
     )
     token = models.CharField(max_length=512, unique=True)
     platform = models.CharField(max_length=10, choices=Platform.choices)
+    language_code = models.CharField(
+        max_length=2,
+        choices=Language.choices,
+        default=Language.ARABIC,
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

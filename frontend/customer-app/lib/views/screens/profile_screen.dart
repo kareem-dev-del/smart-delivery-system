@@ -1,6 +1,7 @@
 import 'dart:async';
+import 'package:shopease_mobile/core/localization/localized_text.dart';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shopease_mobile/core/config/app_config.dart';
 import 'package:shopease_mobile/cubits/auth/auth_cubit.dart';
@@ -8,6 +9,8 @@ import 'package:shopease_mobile/cubits/cart/cart_cubit.dart';
 import 'package:shopease_mobile/core/routes/routes.dart';
 import 'package:shopease_mobile/core/theme/app_theme.dart';
 import 'package:shopease_mobile/controllers/theme_controller.dart';
+import 'package:shopease_mobile/core/localization/app_language_controller.dart';
+import 'package:shopease_mobile/core/localization/app_translations.dart';
 import 'package:shopease_mobile/views/widgets/loading_state.dart';
 import 'package:shopease_mobile/core/dependency_injection/di.dart';
 import 'package:shopease_mobile/services/customer_notification_service.dart';
@@ -105,6 +108,7 @@ class ProfileScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 20),
                     const _ThemeModeTile(),
+                    const _LanguageTile(),
                   ],
                 ),
               ),
@@ -234,6 +238,8 @@ class ProfileScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 12),
                       _ThemeModeTile(),
+                      const SizedBox(height: 12),
+                      const _LanguageTile(),
                       const SizedBox(height: 12),
                       _ProfileCard(
                         children: [
@@ -573,4 +579,85 @@ class _ThemeModeTile extends StatelessWidget {
       await themeController.setThemeMode(selected);
     }
   }
+}
+
+class _LanguageTile extends StatelessWidget {
+  const _LanguageTile();
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = AppLanguageController.instance;
+    final selectedCode = controller.locale?.languageCode;
+    final selectedLabel = switch (selectedCode) {
+      'ar' => 'Arabic'.localized,
+      'en' => 'English'.localized,
+      _ => 'System default'.localized,
+    };
+
+    return Card(
+      margin: EdgeInsets.zero,
+      child: ListTile(
+        leading: Icon(
+          Icons.language_rounded,
+          color: Theme.of(context).colorScheme.secondary,
+        ),
+        title: Text('Language'.localized),
+        subtitle: Text(selectedLabel),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: () async {
+          final choice = await showDialog<String>(
+            context: context,
+            builder:
+                (dialogContext) => AlertDialog(
+                  title: Text('Choose language'.localized),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                  content: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _LanguageOption(
+                        title: 'System default'.localized,
+                        selected: selectedCode == null,
+                        onTap: () => Navigator.pop(dialogContext, 'system'),
+                      ),
+                      _LanguageOption(
+                        title: 'English'.localized,
+                        selected: selectedCode == 'en',
+                        onTap: () => Navigator.pop(dialogContext, 'en'),
+                      ),
+                      _LanguageOption(
+                        title: 'Arabic'.localized,
+                        selected: selectedCode == 'ar',
+                        onTap: () => Navigator.pop(dialogContext, 'ar'),
+                      ),
+                    ],
+                  ),
+                ),
+          );
+          if (choice == null) return;
+          await controller.setLanguage(choice == 'system' ? null : choice);
+          await AppBlocProviders.pushNotificationService
+              .updateRegisteredDeviceLanguage();
+        },
+      ),
+    );
+  }
+}
+
+class _LanguageOption extends StatelessWidget {
+  const _LanguageOption({
+    required this.title,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String title;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    title: Text(title),
+    trailing: selected ? const Icon(Icons.check_rounded) : null,
+    onTap: onTap,
+  );
 }
